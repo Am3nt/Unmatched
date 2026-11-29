@@ -9,7 +9,7 @@ namespace Unmatched.Room_Generator;
 /// </summary>
 public class FirestoreDatabaseClient : IDatabaseClient
 {
-    private const string RoomsCollection = "rooms";   // FELTÉTELEZÉS: egyeztesd a valós gyűjtemény nevével
+    private const string RoomsCollection = "rooms";
     private readonly FirestoreDb _db;
 
     public FirestoreDatabaseClient(FirestoreDb db) => _db = db;
