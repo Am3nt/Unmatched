@@ -8,6 +8,7 @@ namespace Unmatched.UI;
 public class MainForm : Form
 {
     private readonly IRoomService _rooms;
+    private bool _closing;
 
     public MainForm() : this(new RealtimeRoomService()) { }
 
@@ -33,9 +34,26 @@ public class MainForm : Form
             onJoinRoom: () => GoTo(BuildJoinRoom),
             onQuit: Close);
 
-    private ScreenBase BuildCreateRoom() => new CreateRoomScreen(_rooms, onBack: () => GoTo(BuildTitle));
+    private ScreenBase BuildCreateRoom() =>
+        new CreateRoomScreen(_rooms,
+            onBack: () => GoTo(BuildTitle),
+            onOpponentJoined: room => GoTo(() => BuildHeroSelect(room)));
 
-    private ScreenBase BuildJoinRoom() => new JoinRoomScreen(_rooms, onBack: () => GoTo(BuildTitle));
+    private ScreenBase BuildJoinRoom() =>
+        new JoinRoomScreen(_rooms,
+            onBack: () => GoTo(BuildTitle),
+            onJoined: room => GoTo(() => BuildHeroSelect(room)));
+
+    // Only reachable once both players are in the room: the host gets here when the guest joins, the guest right after joining.
+    private ScreenBase BuildHeroSelect(RoomInfo room) =>
+        new HeroSelectScreen(_rooms, room,
+            onLeave: () => GoTo(BuildTitle),
+            onRoomClosed: () =>
+            {
+                MessageBox.Show(this, "The room was closed by the host.", "Unmatched",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                GoTo(BuildTitle);
+            });
 
     private void SetScreen(ScreenBase screen)
     {
@@ -47,5 +65,23 @@ public class MainForm : Form
         }
         Controls.Add(screen);
         ResumeLayout();
+    }
+
+    // Closing the window while in a room: the host's room is deleted (the guest just leaves), then the window really closes.
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel || _closing || _rooms.CurrentRoom == null) return;
+
+        e.Cancel = true;
+        _closing = true;
+        _ = LeaveAndCloseAsync();
+    }
+
+    private async Task LeaveAndCloseAsync()
+    {
+        try { await _rooms.LeaveRoomAsync().WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (Exception) { /* best effort: do not block closing the window */ }
+        Close();
     }
 }

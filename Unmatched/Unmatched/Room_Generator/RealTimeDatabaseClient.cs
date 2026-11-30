@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using System.Text.Json;
+using Unmatched.UI.Services;
 
 namespace Unmatched.Room_Generator;
 
@@ -52,6 +53,34 @@ public class RealtimeDatabaseClient : IDatabaseClient
     /// <summary>Egy felhasználó hozzáadása/felülírása egy szobában (csatlakozáskor).</summary>
     public async Task SaveUserAsync(string roomCode, string userId, UserData user) =>
         await PutAsync(Url($"{RoomsPath}/{roomCode}/users/{userId}"), user);
+
+    /// <summary>A teljes szoba törlése (a host kilépésekor).</summary>
+    public async Task DeleteRoomAsync(string roomCode)
+    {
+        RequireValidCode(roomCode);
+        await DeleteAsync(Url($"{RoomsPath}/{roomCode}"));
+    }
+
+    /// <summary>Egy felhasználó eltávolítása a szobából (a csatlakozó kilépésekor).</summary>
+    public async Task DeleteUserAsync(string roomCode, string userId)
+    {
+        RequireValidCode(roomCode);
+        if (string.IsNullOrWhiteSpace(userId)) throw new ArgumentException("Hiányzó userId.", nameof(userId));
+        await DeleteAsync(Url($"{RoomsPath}/{roomCode}/users/{userId}"));
+    }
+
+    // Védelem: üres vagy hibás kóddal a törlés a teljes rooms ágat érhetné.
+    private static void RequireValidCode(string roomCode)
+    {
+        if (!RoomCode.IsValid(roomCode))
+            throw new ArgumentException("Érvénytelen szobakód.", nameof(roomCode));
+    }
+
+    private async Task DeleteAsync(string url)
+    {
+        using var response = await _http.DeleteAsync(url);
+        await ReadOrThrowAsync(response);
+    }
 
     // ---------- HTTP ----------
 

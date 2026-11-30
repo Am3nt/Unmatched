@@ -6,15 +6,18 @@ namespace Unmatched.UI.Screens;
 public class JoinRoomScreen : ScreenBase
 {
     private readonly IRoomService _rooms;
+    private readonly Action<RoomInfo> _onJoined;
 
     private readonly TextBox _nameBox = Theme.Input("Your name");
     private readonly TextBox _codeBox = Theme.Input("Room code", RoomCode.Length);
     private readonly Button _joinButton;
     private readonly Label _status = Theme.Status();
 
-    public JoinRoomScreen(IRoomService rooms, Action onBack)
+    /// <param name="onJoined">Called once we are in the room (both players are present, so hero select can open).</param>
+    public JoinRoomScreen(IRoomService rooms, Action onBack, Action<RoomInfo> onJoined)
     {
         _rooms = rooms;
+        _onJoined = onJoined;
 
         _codeBox.CharacterCasing = CharacterCasing.Upper;
         _joinButton = Theme.PrimaryButton("Join", () => _ = JoinAsync());
@@ -67,10 +70,16 @@ public class JoinRoomScreen : ScreenBase
         try
         {
             var room = await _rooms.JoinRoomAsync(code, name);
-            if (IsDisposed) return;
 
-            // TODO (server): leave this screen for the game/lobby once the join is confirmed.
-            Theme.SetStatus(_status, $"Joined room {room.Code}. (Lobby not implemented yet.)", StatusKind.Success);
+            // The player pressed Back while joining: undo the join so the room is not left full.
+            if (IsDisposed)
+            {
+                try { await _rooms.LeaveRoomAsync(); } catch (Exception) { }
+                return;
+            }
+
+            Theme.SetStatus(_status, $"Joined room {room.Code}.", StatusKind.Success);
+            _onJoined(room);
         }
         catch (Exception ex)
         {
