@@ -84,4 +84,4 @@ public class MainForm : Form
         catch (Exception) { /* best effort: do not block closing the window */ }
         Close();
     }
-}
+} 

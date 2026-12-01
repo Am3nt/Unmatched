@@ -5,13 +5,17 @@ using Unmatched.UI.Ui;
 namespace Unmatched.UI.Screens;
 
 /// <summary>
-/// Lobby step that opens once both players are in the room: each player picks Arthur or Medusa.
-/// The hero the other player picked is locked. Polls the room, so it also notices when the other
-/// player leaves or the host closes the room.
+/// Lobby step that opens once both players are in the room: each player picks Arthur or Medusa
+/// by clicking the hero's card. The hero the other player picked is locked. Polls the room, so it
+/// also notices when the other player leaves or the host closes the room.
 /// </summary>
 public class HeroSelectScreen : ScreenBase
 {
     private const int PollIntervalMs = 1500;
+    private const int ImageHeight = 160;
+    private const int ButtonHeight = 48;
+    private const int ImageButtonGap = 6;
+    private const int CardGap = 10;
 
     private readonly IRoomService _rooms;
     private readonly RoomInfo _room;
@@ -22,6 +26,8 @@ public class HeroSelectScreen : ScreenBase
     private readonly Label _playersLabel = Theme.Muted("", 32);
     private readonly Label _status = Theme.Status();
     private readonly Dictionary<string, Button> _heroButtons = new();
+    private readonly Dictionary<string, Panel> _heroFrames = new();
+    private readonly List<Bitmap> _images = new();
     private readonly Button _leaveButton;
 
     private RoomState? _lastState;
@@ -40,15 +46,7 @@ public class HeroSelectScreen : ScreenBase
         Content.Controls.Add(Theme.Heading("Choose your hero"));
         Content.Controls.Add(Theme.Muted($"Room {room.Code}"));
         Content.Controls.Add(_playersLabel);
-
-        foreach (var hero in HeroCatalog.All)
-        {
-            var button = Theme.SecondaryButton(hero.DisplayName, () => _ = SelectAsync(hero));
-            button.Enabled = false;   // enabled once we know both players are here
-            _heroButtons[hero.Id] = button;
-            Content.Controls.Add(button);
-        }
-
+        Content.Controls.Add(BuildHeroRow());
         Content.Controls.Add(_status);
 
         _leaveButton = Theme.SecondaryButton("Leave room", () => _ = LeaveAsync());
@@ -62,8 +60,82 @@ public class HeroSelectScreen : ScreenBase
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _cts.Cancel();   // stops the polling loop
+        if (disposing)
+        {
+            _cts.Cancel();   // stops the polling loop
+            foreach (var image in _images) image.Dispose();
+            _images.Clear();
+        }
         base.Dispose(disposing);
+    }
+
+    // ---------- building the hero cards ----------
+
+    private Control BuildHeroRow()
+    {
+        var row = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 8, 0, 8)
+        };
+
+        int count = HeroCatalog.All.Count;
+        int cardWidth = (Theme.ContentWidth - CardGap * (count - 1)) / count;
+
+        for (int i = 0; i < count; i++)
+            row.Controls.Add(BuildHeroCard(HeroCatalog.All[i], cardWidth, last: i == count - 1));
+
+        return row;
+    }
+
+    private Control BuildHeroCard(HeroOption hero, int width, bool last)
+    {
+        var image = HeroImages.Load(hero);
+        if (image != null) _images.Add(image);
+
+        // The frame's colour is the card's border: it shows which hero is yours / taken.
+        var frame = new Panel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(width, ImageHeight),
+            BackColor = Theme.Surface,
+            Padding = new Padding(3)
+        };
+
+        var picture = new PictureBox
+        {
+            Dock = DockStyle.Fill,
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Image = image,
+            BackColor = Theme.Surface,
+            Cursor = Cursors.Hand
+        };
+        frame.Controls.Add(picture);
+
+        var button = Theme.SecondaryButton(hero.DisplayName, () => _ = SelectAsync(hero));
+        button.Size = new Size(width, ButtonHeight);
+        button.Location = new Point(0, ImageHeight + ImageButtonGap);
+        button.Enabled = false;   // enabled once we know both players are here
+
+        // Clicking the picture works like clicking the button.
+        picture.Click += (_, _) => { if (button.Enabled) _ = SelectAsync(hero); };
+
+        _heroButtons[hero.Id] = button;
+        _heroFrames[hero.Id] = frame;
+
+        var card = new Panel
+        {
+            Size = new Size(width, ImageHeight + ImageButtonGap + ButtonHeight),
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, last ? 0 : CardGap, 0)
+        };
+        card.Controls.Add(frame);
+        card.Controls.Add(button);
+        return card;
     }
 
     // ---------- polling ----------
@@ -128,6 +200,8 @@ public class HeroSelectScreen : ScreenBase
             UpdateStatus(me, opponent);
     }
 
+    private static string Short(string name) => name.Length <= 10 ? name : name[..9] + "…";
+
     private void UpdateButtons(RoomState? state)
     {
         var (me, opponent) = state == null ? (null, null) : Split(state);
@@ -136,10 +210,11 @@ public class HeroSelectScreen : ScreenBase
         foreach (var hero in HeroCatalog.All)
         {
             var button = _heroButtons[hero.Id];
+            var frame = _heroFrames[hero.Id];
             bool mine = me?.Hero == hero.Id;
             bool takenByOpponent = opponent?.Hero == hero.Id;
 
-            button.Text = takenByOpponent ? $"{hero.DisplayName}  (picked by {opponent!.Name})"
+            button.Text = takenByOpponent ? $"Taken by {Short(opponent!.Name)}"
                         : mine ? $"{hero.DisplayName}  ✓"
                         : hero.DisplayName;
 
@@ -147,6 +222,10 @@ public class HeroSelectScreen : ScreenBase
             button.BackColor = mine ? Theme.Accent : Theme.Surface;
             button.FlatAppearance.MouseOverBackColor = mine ? Theme.AccentHover : Theme.SurfaceHover;
             button.FlatAppearance.MouseDownBackColor = button.FlatAppearance.MouseOverBackColor;
+
+            frame.BackColor = mine ? Theme.Accent
+                            : takenByOpponent ? Theme.TextMuted
+                            : Theme.Surface;
         }
     }
 
