@@ -6,6 +6,7 @@ public class TitleScreen : ScreenBase
 {
     public TitleScreen(Action onCreateRoom, Action onJoinRoom, Action onQuit)
     {
+        SetBackgroundImage(@"Unmatched-Character-Object\card_images\Maps\Unmatched_main_screen.jpg");
         Content.Controls.Add(Theme.Title("UNMATCHED"));
         Content.Controls.Add(Theme.Spacer(40));
         Content.Controls.Add(Theme.PrimaryButton("Szoba létrehozása", onCreateRoom));
