@@ -38,6 +38,7 @@ public class HeroSelectScreen : ScreenBase
     /// <param name="onRoomClosed">Called when the room disappeared under us (the host left).</param>
     public HeroSelectScreen(IRoomService rooms, RoomInfo room, Action onLeave, Action onRoomClosed)
     {
+        SetBackgroundImage(@"Unmatched-Character-Object\card_images\Maps\Unmatched_main_screen.jpg");
         _rooms = rooms;
         _room = room;
         _onLeave = onLeave;

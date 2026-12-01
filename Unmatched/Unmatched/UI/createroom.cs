@@ -28,6 +28,7 @@ public class CreateRoomScreen : ScreenBase
     /// <param name="onOpponentJoined">Called once a second player is in the room (opens the hero select screen).</param>
     public CreateRoomScreen(IRoomService rooms, Action onBack, Action<RoomInfo> onOpponentJoined)
     {
+        SetBackgroundImage(@"Unmatched-Character-Object\card_images\Maps\Unmatched_main_screen.jpg");
         _rooms = rooms;
         _onBack = onBack;
         _onOpponentJoined = onOpponentJoined;

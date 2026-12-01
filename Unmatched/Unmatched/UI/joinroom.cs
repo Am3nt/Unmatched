@@ -5,6 +5,7 @@ namespace Unmatched.UI.Screens;
 
 public class JoinRoomScreen : ScreenBase
 {
+    
     private readonly IRoomService _rooms;
     private readonly Action<RoomInfo> _onJoined;
 
@@ -16,11 +17,12 @@ public class JoinRoomScreen : ScreenBase
     /// <param name="onJoined">Called once we are in the room (both players are present, so hero select can open).</param>
     public JoinRoomScreen(IRoomService rooms, Action onBack, Action<RoomInfo> onJoined)
     {
+        SetBackgroundImage(@"Unmatched-Character-Object\card_images\Maps\Unmatched_main_screen.jpg");
         _rooms = rooms;
         _onJoined = onJoined;
 
         _codeBox.CharacterCasing = CharacterCasing.Upper;
-        _joinButton = Theme.PrimaryButton("Join", () => _ = JoinAsync());
+        _joinButton = Theme.PrimaryButton("Csatlakozás", () => _ = JoinAsync());
 
         void EnterToJoin(object? sender, KeyEventArgs e)
         {
@@ -33,13 +35,13 @@ public class JoinRoomScreen : ScreenBase
 
         Content.Controls.AddRange(new Control[]
         {
-            Theme.Heading("Join a room"),
-            Theme.Muted("Enter your name and the room code your opponent shared.", 48),
+            Theme.Heading("Csatlakozás szobához"),
+            Theme.Muted("Add meg a neved és a szobakódot, amit az ellenfél megosztott.", 48),
             _nameBox,
             _codeBox,
             _joinButton,
             _status,
-            Theme.SecondaryButton("Back", onBack)
+            Theme.SecondaryButton("Vissza", onBack)
         });
     }
 
@@ -52,20 +54,20 @@ public class JoinRoomScreen : ScreenBase
 
         if (name.Length == 0)
         {
-            Theme.SetStatus(_status, "Please enter your name.", StatusKind.Error);
+            Theme.SetStatus(_status, "Kérlek add meg a neved.", StatusKind.Error);
             _nameBox.Focus();
             return;
         }
 
         if (!RoomCode.IsValid(code))
         {
-            Theme.SetStatus(_status, $"Room codes are {RoomCode.Length} characters (letters and digits).", StatusKind.Error);
+            Theme.SetStatus(_status, $"A szobakód {RoomCode.Length} karakteres (betűk és számok).", StatusKind.Error);
             _codeBox.Focus();
             return;
         }
 
         SetInputsEnabled(false);
-        Theme.SetStatus(_status, "Joining room…", StatusKind.Info);
+        Theme.SetStatus(_status, "Csatlakozás a szobához…", StatusKind.Info);
 
         try
         {
@@ -78,14 +80,14 @@ public class JoinRoomScreen : ScreenBase
                 return;
             }
 
-            Theme.SetStatus(_status, $"Joined room {room.Code}.", StatusKind.Success);
+            Theme.SetStatus(_status, $"Csatlakozva a(z) {room.Code} szobához.", StatusKind.Success);
             _onJoined(room);
         }
         catch (Exception ex)
         {
             if (IsDisposed) return;
 
-            Theme.SetStatus(_status, $"Could not join: {ex.Message}", StatusKind.Error);
+            Theme.SetStatus(_status, $"Sikertelen csatlakozás: {ex.Message}", StatusKind.Error);
             SetInputsEnabled(true);
         }
     }

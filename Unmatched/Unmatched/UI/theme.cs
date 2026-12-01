@@ -9,10 +9,10 @@ public static class Theme
 
     public static readonly Color Background = Color.FromArgb(22, 24, 31);
     public static readonly Color Surface = Color.FromArgb(38, 41, 52);
-    public static readonly Color SurfaceHover = Color.FromArgb(54, 58, 72);
-    public static readonly Color Accent = Color.FromArgb(200, 60, 60);
-    public static readonly Color AccentHover = Color.FromArgb(222, 84, 84);
-    public static readonly Color TextPrimary = Color.FromArgb(240, 240, 245);
+    public static readonly Color SurfaceHover = Color.FromArgb(40, 104, 117);
+    public static readonly Color Accent = Color.FromArgb(0, 184, 221);
+    public static readonly Color AccentHover = Color.FromArgb(0, 155, 186);
+    public static readonly Color TextPrimary = Color.FromArgb(255, 255, 255);
     public static readonly Color TextMuted = Color.FromArgb(150, 156, 172);
     public static readonly Color Success = Color.FromArgb(90, 200, 120);
     public static readonly Color Error = Color.FromArgb(240, 100, 100);
