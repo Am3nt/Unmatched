@@ -43,17 +43,17 @@ public class HeroSelectScreen : ScreenBase
         _onLeave = onLeave;
         _onRoomClosed = onRoomClosed;
 
-        Content.Controls.Add(Theme.Heading("Choose your hero"));
-        Content.Controls.Add(Theme.Muted($"Room {room.Code}"));
+        Content.Controls.Add(Theme.Heading("Válassz hőst"));
+        Content.Controls.Add(Theme.Muted($"Szoba {room.Code}"));
         Content.Controls.Add(_playersLabel);
         Content.Controls.Add(BuildHeroRow());
         Content.Controls.Add(_status);
 
-        _leaveButton = Theme.SecondaryButton("Leave room", () => _ = LeaveAsync());
+        _leaveButton = Theme.SecondaryButton("Szoba elhagyása", () => _ = LeaveAsync());
         Content.Controls.Add(_leaveButton);
 
         _playersLabel.Text = $"{room.PlayerName}  vs  …";
-        Theme.SetStatus(_status, "Loading room…", StatusKind.Info);
+        Theme.SetStatus(_status, "Szoba betöltése…", StatusKind.Info);
 
         _ = WatchAsync();
     }
@@ -178,7 +178,7 @@ public class HeroSelectScreen : ScreenBase
         {
             if (IsDisposed) return;
             if (DateTime.UtcNow >= _holdStatusUntil)
-                Theme.SetStatus(_status, "Connection problem, retrying…", StatusKind.Error);
+                Theme.SetStatus(_status, "Kapcsolódási probléma, újrapróbálkozás…", StatusKind.Error);
         }
     }
 
@@ -214,7 +214,7 @@ public class HeroSelectScreen : ScreenBase
             bool mine = me?.Hero == hero.Id;
             bool takenByOpponent = opponent?.Hero == hero.Id;
 
-            button.Text = takenByOpponent ? $"Taken by {Short(opponent!.Name)}"
+            button.Text = takenByOpponent ? $"Már kiválasztva {Short(opponent!.Name)}"
                         : mine ? $"{hero.DisplayName}  ✓"
                         : hero.DisplayName;
 
@@ -232,13 +232,13 @@ public class HeroSelectScreen : ScreenBase
     private void UpdateStatus(PlayerState? me, PlayerState? opponent)
     {
         if (opponent == null)
-            Theme.SetStatus(_status, "The other player left. Waiting for someone to join…", StatusKind.Info);
+            Theme.SetStatus(_status, "A másik játékos elhagyta a szobát. Várakozás valakinek a csatlakozására…", StatusKind.Info);
         else if (me?.Hero != null && opponent.Hero != null)
-            Theme.SetStatus(_status, "Both heroes chosen. (The game itself is not implemented yet.)", StatusKind.Success);
+            Theme.SetStatus(_status, "Mindkét hős kiválasztva. (A játék maga még nincs implementálva.)", StatusKind.Success);
         else if (me?.Hero != null)
-            Theme.SetStatus(_status, $"Waiting for {opponent.Name} to choose…", StatusKind.Info);
+            Theme.SetStatus(_status, $"Várakozás {opponent.Name} kiválasztására…", StatusKind.Info);
         else
-            Theme.SetStatus(_status, "Pick your hero.", StatusKind.Info);
+            Theme.SetStatus(_status, "Válassz hőst.", StatusKind.Info);
     }
 
     // ---------- actions ----------
@@ -259,7 +259,7 @@ public class HeroSelectScreen : ScreenBase
         {
             if (IsDisposed) return;
             _holdStatusUntil = DateTime.UtcNow.AddSeconds(5);
-            Theme.SetStatus(_status, $"Could not select hero: {ex.Message}", StatusKind.Error);
+            Theme.SetStatus(_status, $"Nem sikerült kiválasztani a hőst: {ex.Message}", StatusKind.Error);
         }
         finally
         {

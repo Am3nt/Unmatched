@@ -50,7 +50,7 @@ public class MainForm : Form
             onLeave: () => GoTo(BuildTitle),
             onRoomClosed: () =>
             {
-                MessageBox.Show(this, "The room was closed by the host.", "Unmatched",
+                MessageBox.Show(this, "A szoba lezárva lett a host által.", "Unmatched",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 GoTo(BuildTitle);
             });

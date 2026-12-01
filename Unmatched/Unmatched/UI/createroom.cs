@@ -12,12 +12,12 @@ public class CreateRoomScreen : ScreenBase
     private readonly Action<RoomInfo> _onOpponentJoined;
     private readonly CancellationTokenSource _cts = new();
 
-    private readonly TextBox _nameBox = Theme.Input("Your name");
+    private readonly TextBox _nameBox = Theme.Input("Válasz nevet");
     private readonly Button _createButton;
-    private readonly Label _codeCaption = Theme.Muted("Room code");
+    private readonly Label _codeCaption = Theme.Muted("Szoba kód");
     private readonly Label _codeLabel = Theme.RoomCodeLabel();
     private readonly Button _copyButton;
-    private readonly Label _waitingLabel = Theme.Muted("Waiting for an opponent to join…");
+    private readonly Label _waitingLabel = Theme.Muted("Ellenfél csatlakozásának várása…");
     private readonly ProgressBar _waitingBar = Theme.WaitingBar();
     private readonly Label _status = Theme.Status();
     private readonly Button _backButton;
@@ -32,9 +32,9 @@ public class CreateRoomScreen : ScreenBase
         _onBack = onBack;
         _onOpponentJoined = onOpponentJoined;
 
-        _createButton = Theme.PrimaryButton("Create", () => _ = CreateAsync());
-        _copyButton = Theme.SecondaryButton("Copy code", CopyCode);
-        _backButton = Theme.SecondaryButton("Back", () => _ = LeaveAsync());
+        _createButton = Theme.PrimaryButton("Szoba létrehozása", () => _ = CreateAsync());
+        _copyButton = Theme.SecondaryButton("Kód másolása", CopyCode);
+        _backButton = Theme.SecondaryButton("Vissza", () => _ = LeaveAsync());
 
         _nameBox.KeyDown += (_, e) =>
         {
@@ -47,8 +47,8 @@ public class CreateRoomScreen : ScreenBase
 
         Content.Controls.AddRange(new Control[]
         {
-            Theme.Heading("Create a room"),
-            Theme.Muted("Choose a name, then share the room code with your opponent.", 48),
+            Theme.Heading("Szoba létrehozása"),
+            Theme.Muted("Válassz nevet, majd oszd meg a szoba kódot az ellenféllel.", 48),
             _nameBox,
             _createButton,
             _codeCaption,
@@ -74,14 +74,14 @@ public class CreateRoomScreen : ScreenBase
         var name = _nameBox.Text.Trim();
         if (name.Length == 0)
         {
-            Theme.SetStatus(_status, "Please enter your name.", StatusKind.Error);
+            Theme.SetStatus(_status, "Kérlek, adj meg egy nevet.", StatusKind.Error);
             _nameBox.Focus();
             return;
         }
 
         _nameBox.Enabled = false;
         _createButton.Enabled = false;
-        Theme.SetStatus(_status, "Creating room…", StatusKind.Info);
+        Theme.SetStatus(_status, "Szoba létrehozása…", StatusKind.Info);
 
         try
         {
@@ -104,7 +104,7 @@ public class CreateRoomScreen : ScreenBase
         {
             if (IsDisposed) return;
 
-            Theme.SetStatus(_status, $"Could not create room: {ex.Message}", StatusKind.Error);
+            Theme.SetStatus(_status, $"Nem sikerült létrehozni a szobát: {ex.Message}", StatusKind.Error);
             _nameBox.Enabled = true;
             _createButton.Enabled = true;
         }
@@ -126,7 +126,7 @@ public class CreateRoomScreen : ScreenBase
 
                     if (state == null)
                     {
-                        Theme.SetStatus(_status, "The room no longer exists.", StatusKind.Error);
+                        Theme.SetStatus(_status, "A szoba nem létezik.", StatusKind.Error);
                         return;
                     }
 
@@ -146,7 +146,7 @@ public class CreateRoomScreen : ScreenBase
                 {
                     if (IsDisposed) return;
                     _connectionProblem = true;
-                    Theme.SetStatus(_status, "Connection problem, retrying…", StatusKind.Error);
+                    Theme.SetStatus(_status, "Kapcsolódási probléma, újrapróbálkozás…", StatusKind.Error);
                 }
             }
         }
@@ -182,7 +182,7 @@ public class CreateRoomScreen : ScreenBase
         _waitingLabel.Visible = created;
         _waitingBar.Visible = created;
 
-        _backButton.Text = created ? "Leave room" : "Back";
+        _backButton.Text = created ? "Szoba elhagyása" : "Vissza";
     }
 
     private void CopyCode()
@@ -190,11 +190,11 @@ public class CreateRoomScreen : ScreenBase
         try
         {
             Clipboard.SetText(_codeLabel.Text);
-            Theme.SetStatus(_status, "Code copied to clipboard.", StatusKind.Success);
+            Theme.SetStatus(_status, "Kód másolva a vágólapra.", StatusKind.Success);
         }
         catch (Exception)
         {
-            Theme.SetStatus(_status, "Could not access the clipboard.", StatusKind.Error);
+            Theme.SetStatus(_status, "Nem sikerült hozzáférni a vágólapra.", StatusKind.Error);
         }
     }
 }
