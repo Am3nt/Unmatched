@@ -21,6 +21,7 @@ public class HeroSelectScreen : ScreenBase
     private readonly RoomInfo _room;
     private readonly Action _onLeave;
     private readonly Action _onRoomClosed;
+    private readonly Action<RoomState> _onBothReady;
     private readonly CancellationTokenSource _cts = new();
 
     private readonly Label _playersLabel = Theme.Muted("", 32);
@@ -32,17 +33,20 @@ public class HeroSelectScreen : ScreenBase
 
     private RoomState? _lastState;
     private bool _busy;
+    private bool _starting;   // mindkét hős megvan, a játékképernyő nyílik
     private DateTime _holdStatusUntil = DateTime.MinValue;   // keeps an error visible for a few seconds
 
     /// <param name="onLeave">Called after we left the room (the host's room is deleted).</param>
     /// <param name="onRoomClosed">Called when the room disappeared under us (the host left).</param>
-    public HeroSelectScreen(IRoomService rooms, RoomInfo room, Action onLeave, Action onRoomClosed)
+    /// <param name="onBothReady">Called once both players have chosen a hero (opens the game screen).</param>
+    public HeroSelectScreen(IRoomService rooms, RoomInfo room, Action onLeave, Action onRoomClosed, Action<RoomState> onBothReady)
     {
         SetBackgroundImage(@"Unmatched-Character-Object\card_images\Maps\Unmatched_main_screen.jpg");
         _rooms = rooms;
         _room = room;
         _onLeave = onLeave;
         _onRoomClosed = onRoomClosed;
+        _onBothReady = onBothReady;
 
         Content.Controls.Add(Theme.Heading("Válassz hőst"));
         Content.Controls.Add(Theme.Muted($"Szoba {room.Code}"));
@@ -199,6 +203,23 @@ public class HeroSelectScreen : ScreenBase
 
         if (DateTime.UtcNow >= _holdStatusUntil)
             UpdateStatus(me, opponent);
+
+        if (!_starting && me?.Hero != null && opponent?.Hero != null)
+            _ = StartGameAsync(state);
+    }
+
+    /// <summary>Mindkét játékos választott: rövid várakozás után megnyílik a játékképernyő.</summary>
+    private async Task StartGameAsync(RoomState state)
+    {
+        _starting = true;
+        _cts.Cancel();   // a lekérdezés leáll, a játékképernyő magától figyeli a szobát
+        foreach (var button in _heroButtons.Values) button.Enabled = false;
+        Theme.SetStatus(_status, "Mindkét hős kiválasztva, a játék indul…", StatusKind.Success);
+
+        await Task.Delay(1200);
+
+        // Ha közben a Szoba elhagyása gombra kattintottak (az letiltja magát), nem lépünk tovább.
+        if (!IsDisposed && _leaveButton.Enabled) _onBothReady(state);
     }
 
     private static string Short(string name) => name.Length <= 10 ? name : name[..9] + "…";
@@ -219,7 +240,7 @@ public class HeroSelectScreen : ScreenBase
                         : mine ? $"{hero.DisplayName}  ✓"
                         : hero.DisplayName;
 
-            button.Enabled = bothHere && !takenByOpponent && !_busy;
+            button.Enabled = bothHere && !takenByOpponent && !_busy && !_starting;
             button.BackColor = mine ? Theme.Accent : Theme.Surface;
             button.FlatAppearance.MouseOverBackColor = mine ? Theme.AccentHover : Theme.SurfaceHover;
             button.FlatAppearance.MouseDownBackColor = button.FlatAppearance.MouseOverBackColor;
@@ -235,7 +256,7 @@ public class HeroSelectScreen : ScreenBase
         if (opponent == null)
             Theme.SetStatus(_status, "A másik játékos elhagyta a szobát. Várakozás valakinek a csatlakozására…", StatusKind.Info);
         else if (me?.Hero != null && opponent.Hero != null)
-            Theme.SetStatus(_status, "Mindkét hős kiválasztva. (A játék maga még nincs implementálva.)", StatusKind.Success);
+            Theme.SetStatus(_status, "Mindkét hős kiválasztva, a játék indul…", StatusKind.Success);
         else if (me?.Hero != null)
             Theme.SetStatus(_status, $"Várakozás {opponent.Name} kiválasztására…", StatusKind.Info);
         else

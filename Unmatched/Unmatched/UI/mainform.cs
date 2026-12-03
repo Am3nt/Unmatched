@@ -44,16 +44,25 @@ public class MainForm : Form
             onBack: () => GoTo(BuildTitle),
             onJoined: room => GoTo(() => BuildHeroSelect(room)));
 
-    // Only reachable once both players are in the room: the host gets here when the guest joins, the guest right after joining.
     private ScreenBase BuildHeroSelect(RoomInfo room) =>
         new HeroSelectScreen(_rooms, room,
             onLeave: () => GoTo(BuildTitle),
-            onRoomClosed: () =>
-            {
-                MessageBox.Show(this, "A szoba lezárva lett a host által.", "Unmatched",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                GoTo(BuildTitle);
-            });
+            onRoomClosed: OnRoomClosedByHost,
+            onBothReady: state => GoTo(() => BuildGame(room, state)));
+
+    // Akkor nyílik meg, ha mindkét játékos választott hőst.
+    private ScreenBase BuildGame(RoomInfo room, RoomState state) =>
+        new GameScreen(_rooms, room, state,
+            onLeave: () => GoTo(BuildTitle),
+            onRoomClosed: OnRoomClosedByHost);
+
+    private void OnRoomClosedByHost()
+    {
+        MessageBox.Show(this, "A szoba lezárva lett a host által.", "Unmatched",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        GoTo(BuildTitle);
+    }
+
 
     private void SetScreen(ScreenBase screen)
     {
