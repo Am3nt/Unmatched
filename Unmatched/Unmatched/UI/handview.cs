@@ -12,7 +12,7 @@ public class HandView : Control
 {
     private const float CardAspect = 250f / 349f;   // a kártyaképek 250 x 349 pixelesek
     private const int Pad = 8;
-    private const int Lift = 14;                    // ennyivel emelkedik ki a kiemelt / kijelölt lap
+    private const int Lift = 14;
     private const int Gap = 10;
 
     private List<Card> _cards = new();

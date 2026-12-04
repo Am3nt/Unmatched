@@ -9,17 +9,6 @@ namespace Unmatched.UI.Screens;
 
 /// <summary>
 /// A játékképernyő váza: ide lép be mindkét játékos, miután mindketten hőst választottak.
-///
-///   +-------------------------------------------------------+
-///   | Kilépés   Szoba XXXXX · Te (hős) vs Ellenfél (hős)    |
-///   +-----------------------------------+-------------------+
-///   |                                   | ellenfél kártyája |
-///   |   BoardView (a pálya)             | a te kártyád      |
-///   |                                   | mező adatai       |
-///   +-----------------------------------+-------------------+
-///   | HandView (a kéz, kártyaképekkel)  | pakli / gombok    |
-///   +-------------------------------------------------------+
-///
 /// A kártyák a Firestore-ból jönnek (CardCatalog). A saját paklit a szoba kódjából és a felhasználó azonosítójából
 /// számolt maggal keveri meg, így ugyanazt a sorrendet bármelyik gép ki tudja számolni.
 /// A "Húzás" és "Eldobás" gombok próbagombok: a valódi játékban a Manőver akció húz, a kijátszás dob.

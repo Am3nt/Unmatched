@@ -17,7 +17,6 @@ public static class FirestoreCardSource
 {
     public const string ProjectId = "szoftfejleszt";
 
-    /// <summary>FELTÉTELEZÉS: a kártyákat tartalmazó gyűjtemény neve. Ha az adatbázisban más, itt írd át.</summary>
     public const string CollectionId = "cards";
 
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
