@@ -19,29 +19,8 @@ public static class CharacterFactory
             new Sidekick(name, hero, sk.Stats.Health, sk.Stats.MoveValue, sk.Stats.IsRanged);
         }
 
-        foreach (var cd in def.Deck)
-        {
-            for (int i = 0; i < cd.Count; i++)
-            {
-                player.DrawPile.Add(new Card
-                {
-                    Name = cd.Name,
-                    Type = cd.Type,
-                    Value = cd.Value,
-                    Boost = cd.Boost,
-                    Effects = cd.Effects?.Invoke() ?? Array.Empty<ICardEffect>(),
-                    SchemeEffects = cd.SchemeEffects?.Invoke() ?? Array.Empty<ISchemeEffect>(),
-                    Owner = player
-                });
-            }
-        }
-
-        player.Shuffle(rng);
-        for (int i = 0; i < startingHandSize && player.DrawPile.Count > 0; i++)
-        {
-            player.Hand.Add(player.DrawPile[^1]);
-            player.DrawPile.RemoveAt(player.DrawPile.Count - 1);
-        }
+        // A pakli felépítése, megkeverése és a kezdőkéz kiosztása egy helyen történik.
+        DeckBuilder.Build(player, def.Deck, rng, startingHandSize);
         return hero;
     }
 }

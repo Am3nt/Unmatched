@@ -52,15 +52,11 @@ public class GameState
     {
         for (int i = 0; i < count; i++)
         {
-            if (player.DrawPile.Count == 0)
+            if (player.DrawOne() == null)
             {
                 Log($"{player.Name} paklija elfogyott!");
                 DealDamage(player.Hero, ExhaustionDamage);
-                continue;
             }
-            var card = player.DrawPile[^1];
-            player.DrawPile.RemoveAt(player.DrawPile.Count - 1);
-            player.Hand.Add(card);
         }
     }
 

@@ -24,4 +24,18 @@ public static class ProjectFiles
         var fallback = Path.Combine(FallbackProjectRoot, relativePath);
         return File.Exists(fallback) ? fallback : null;
     }
+
+    /// <summary>A mappa teljes útvonala, vagy null, ha nem található (ugyanúgy keres, mint a Find).</summary>
+    /// <param name="relativePath">A projekt mappájához viszonyított útvonal.</param>
+    public static string? FindDirectory(string relativePath)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, relativePath);
+            if (Directory.Exists(candidate)) return candidate;
+        }
+
+        var fallback = Path.Combine(FallbackProjectRoot, relativePath);
+        return Directory.Exists(fallback) ? fallback : null;
+    }
 }

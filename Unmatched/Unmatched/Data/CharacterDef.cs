@@ -18,7 +18,10 @@ public record CardDef(
     int Boost,
     int Count,
     Func<ICardEffect[]>? Effects = null,
-    Func<ISchemeEffect[]>? SchemeEffects = null);
+    Func<ISchemeEffect[]>? SchemeEffects = null,
+    string EffectText = "",
+    CardUser User = CardUser.Both,
+    string HeroId = "");
 
 public record CharacterDef(
     string Name,

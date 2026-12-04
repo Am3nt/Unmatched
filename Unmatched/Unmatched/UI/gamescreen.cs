@@ -1,4 +1,6 @@
 ﻿using Unmatched.Core.Board;
+using Unmatched.Core.Cards;
+using Unmatched.Core.Players;
 using Unmatched.Data;
 using Unmatched.UI.Services;
 using Unmatched.UI.Ui;
@@ -15,18 +17,20 @@ namespace Unmatched.UI.Screens;
 ///   |   BoardView (a pálya)             | a te kártyád      |
 ///   |                                   | mező adatai       |
 ///   +-----------------------------------+-------------------+
-///   | kéz (helyőrző: ide kerülnek a kártyák)                |
+///   | HandView (a kéz, kártyaképekkel)  | pakli / gombok    |
 ///   +-------------------------------------------------------+
 ///
-/// Egyelőre még nincs játékmotor a képernyő mögött: a pálya és a játékosok láthatók, a szobát a képernyő
-/// figyeli (ha a host bezárja, visszalép; ha az ellenfél kilép, kiírja).
+/// A kártyák a Firestore-ból jönnek (CardCatalog). A saját paklit a szoba kódjából és a felhasználó azonosítójából
+/// számolt maggal keveri meg, így ugyanazt a sorrendet bármelyik gép ki tudja számolni.
+/// A "Húzás" és "Eldobás" gombok próbagombok: a valódi játékban a Manőver akció húz, a kijátszás dob.
 /// </summary>
 public class GameScreen : ScreenBase
 {
     private const int PollIntervalMs = 1500;
     private const int SidePanelWidth = 300;
     private const int TopBarHeight = 56;
-    private const int HandBarHeight = 110;
+    private const int HandBarHeight = 200;
+    private const int HandSidebarWidth = 190;
     private const string LayoutFile = @"Data\Maps\BPRD_HQ.layout.json";
     private const string SpaceHint = "Vidd az egeret egy mező fölé a részletekért.";
 
@@ -39,6 +43,16 @@ public class GameScreen : ScreenBase
     private readonly string _headerText;
 
     private readonly BoardView _board = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+    private readonly HandView _hand = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+
+    // nagyított kártya, amíg az egér egy lap fölött van (a képernyőn lebeg, nem része az elrendezésnek)
+    private readonly PictureBox _preview = new()
+    {
+        Size = new Size(250, 349),
+        SizeMode = PictureBoxSizeMode.Zoom,
+        BackColor = Theme.Surface,
+        Visible = false
+    };
 
     private readonly Label _info = new()
     {
@@ -62,8 +76,31 @@ public class GameScreen : ScreenBase
         Text = SpaceHint
     };
 
+    private readonly Label _counts = new()
+    {
+        Location = new Point(8, 6),
+        Size = new Size(HandSidebarWidth - 16, 58),
+        ForeColor = Theme.TextPrimary,
+        Font = new Font("Segoe UI", 10f),
+        BackColor = Color.Transparent,
+        Text = "Kártyák betöltése…"
+    };
+
+    private readonly Label _handMessage = new()
+    {
+        Location = new Point(8, 142),
+        Size = new Size(HandSidebarWidth - 16, 52),
+        ForeColor = Theme.TextMuted,
+        Font = new Font("Segoe UI", 9f),
+        BackColor = Color.Transparent
+    };
+
     private readonly Button _leaveButton;
+    private readonly Button _drawButton;
+    private readonly Button _discardButton;
+
     private MapLayout? _map;
+    private Player? _player;   // a saját pakli, kéz és dobópakli (később a GameState része lesz)
 
     /// <param name="state">A szoba állapota a hősválasztás végén (kinek mi a hőse).</param>
     /// <param name="onLeave">Kilépés után hívódik (a host szobája törlődik).</param>
@@ -86,6 +123,9 @@ public class GameScreen : ScreenBase
         _leaveButton.Size = new Size(160, 40);
         _leaveButton.Location = new Point(8, 8);
         _leaveButton.Margin = Padding.Empty;
+
+        _drawButton = MakeHandButton("Húzás (próba)", new Point(8, 66), DrawCard);
+        _discardButton = MakeHandButton("Eldobás (próba)", new Point(8, 104), DiscardSelected);
 
         // háromsoros elrendezés: felső sáv / pálya + oldalpanel / kéz
         var root = new TableLayoutPanel
@@ -113,10 +153,13 @@ public class GameScreen : ScreenBase
         root.SetColumnSpan(handBar, 2);
 
         Controls.Add(root);
+        Controls.Add(_preview);   // az elrendezés fölött lebeg
 
         _board.SpaceHovered += space => _spaceInfo.Text = space != null ? Describe(space) : SpaceHint;
+        _hand.CardHovered += OnCardHovered;
 
         LoadBoard();
+        _ = LoadCardsAsync(me?.Hero);
         _ = WatchAsync();
     }
 
@@ -125,6 +168,7 @@ public class GameScreen : ScreenBase
         if (disposing)
         {
             _cts.Cancel();   // leáll a szoba figyelése
+            _preview.Image = null;   // a kártyaképek közösek (CardImages), nem ezt a vezérlőt illeti a felszabadításuk
             foreach (var image in _images) image.Dispose();
             _images.Clear();
         }
@@ -218,23 +262,153 @@ public class GameScreen : ScreenBase
         BackColor = Color.Transparent
     };
 
-    private static Control BuildHandBar()
+    private static Button MakeHandButton(string text, Point location, Action onClick)
     {
-        var bar = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Margin = Padding.Empty };
-        bar.Controls.Add(new Label
+        var button = Theme.SecondaryButton(text, onClick);
+        button.Size = new Size(HandSidebarWidth - 16, 34);
+        button.Location = location;
+        button.Margin = Padding.Empty;
+        return button;
+    }
+
+    private Control BuildHandBar()
+    {
+        var bar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Text = "Kéz: a kártyák ide kerülnek (következő lépés)",
-            ForeColor = Theme.TextMuted,
-            Font = new Font("Segoe UI", 11f),
-            TextAlign = ContentAlignment.MiddleCenter,
-            BackColor = Color.Transparent
-        });
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Theme.Surface,
+            Margin = Padding.Empty
+        };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, HandSidebarWidth));
+        bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var side = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Margin = Padding.Empty };
+        side.Controls.Add(_counts);
+        side.Controls.Add(_drawButton);
+        side.Controls.Add(_discardButton);
+        side.Controls.Add(_handMessage);
+
+        bar.Controls.Add(_hand, 0, 0);
+        bar.Controls.Add(side, 1, 0);
         return bar;
     }
 
     private static string HeroName(PlayerState? player) =>
         HeroCatalog.Find(player?.Hero)?.DisplayName ?? "—";
+
+    // ---------- kártyák ----------
+
+    /// <summary>Betölti a kártyákat, megépíti a saját paklit, megkeveri és kiosztja a kezdőkezet.</summary>
+    private async Task LoadCardsAsync(string? heroId)
+    {
+        if (heroId == null)
+        {
+            ShowError("Nincs kiválasztott hős, ezért nincs pakli.");
+            return;
+        }
+
+        try
+        {
+            var catalog = await CardCatalog.GetAsync();
+            if (IsDisposed) return;
+
+            var deck = catalog.DeckFor(heroId);
+            if (deck.Count == 0)
+            {
+                ShowError($"A(z) '{heroId}' hőshöz nem található kártya a(z) {catalog.Source} adataiban.");
+                return;
+            }
+
+            // Ugyanabból a szobakódból és felhasználó-azonosítóból bármelyik gép ugyanazt a sorrendet számolja ki.
+            var rng = new Random(DeckBuilder.SeedFrom($"{_room.Code}:{_room.UserId}"));
+            _player = new Player(_room.PlayerName);
+            DeckBuilder.Build(_player, deck, rng);
+
+            _handMessage.Text = $"Kártyák forrása: {catalog.Source}";
+            RefreshHand();
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) return;
+            _counts.Text = "Nincs pakli";
+            ShowError($"Kártyák: {ex.Message}");
+        }
+    }
+
+    private void DrawCard()
+    {
+        if (_player == null) return;
+
+        var card = _player.DrawOne();
+        _handMessage.Text = card == null
+            ? "Elfogyott a pakli. (A szabály szerint ilyenkor sebzés jár.)"
+            : $"Húztál: {card.Name}";
+        RefreshHand();
+    }
+
+    private void DiscardSelected()
+    {
+        if (_player == null) return;
+
+        var card = _hand.SelectedCard;
+        if (card == null)
+        {
+            _handMessage.Text = "Előbb kattints egy kártyára a kézben.";
+            return;
+        }
+
+        _player.Hand.Remove(card);
+        _player.DiscardPile.Add(card);
+        _handMessage.Text = $"Eldobtad: {card.Name}";
+        RefreshHand();
+    }
+
+    /// <summary>A kéz és a számlálók frissítése a játékos állapota szerint.</summary>
+    private void RefreshHand()
+    {
+        if (_player == null) return;
+
+        _hand.SetCards(_player.Hand);
+        _counts.Text = $"Húzópakli: {_player.DrawPile.Count}\nKéz: {_player.Hand.Count}\nDobópakli: {_player.DiscardPile.Count}";
+    }
+
+    /// <summary>A kéz fölé vitt kártya nagyított képe a kéz fölött.</summary>
+    private void OnCardHovered(Card? card, Rectangle rect)
+    {
+        if (card == null)
+        {
+            _preview.Visible = false;
+            return;
+        }
+
+        var image = CardImages.Load(card);
+        if (image == null)
+        {
+            _preview.Visible = false;
+            return;
+        }
+
+        // A kártya felső széle fölé kerül; ha nincs elég hely, kisebb lesz, vagy nem jelenik meg.
+        var anchor = PointToClient(_hand.PointToScreen(new Point(rect.X + rect.Width / 2, rect.Y)));
+        int height = Math.Min(349, anchor.Y - 12);
+        if (height < 120)
+        {
+            _preview.Visible = false;
+            return;
+        }
+
+        int width = (int)(height * 250f / 349f);
+        _preview.Size = new Size(width, height);
+        _preview.Image = image;   // közös, gyorsítótárazott kép: nem szabad felszabadítani
+        _preview.Location = new Point(
+            Math.Clamp(anchor.X - width / 2, 4, Math.Max(4, ClientSize.Width - width - 4)),
+            anchor.Y - height - 8);
+        _preview.Visible = true;
+        _preview.BringToFront();
+    }
 
     // ---------- pálya ----------
 
@@ -243,11 +417,11 @@ public class GameScreen : ScreenBase
         try
         {
             var layoutPath = ProjectFiles.Find(LayoutFile);
-            if (layoutPath == null) { ShowBoardError($"Nem található: {LayoutFile}"); return; }
+            if (layoutPath == null) { ShowError($"Nem található: {LayoutFile}"); return; }
 
             var map = MapLayout.LoadFromFile(layoutPath);
             var imagePath = ProjectFiles.Find(map.ImagePath.Replace('/', '\\'));
-            if (imagePath == null) { ShowBoardError($"Nem található a pálya képe: {map.ImagePath}"); return; }
+            if (imagePath == null) { ShowError($"Nem található a pálya képe: {map.ImagePath}"); return; }
 
             using var stream = File.OpenRead(imagePath);
             using var image = Image.FromStream(stream);
@@ -257,11 +431,12 @@ public class GameScreen : ScreenBase
         }
         catch (Exception ex)
         {
-            ShowBoardError($"A pálya betöltése nem sikerült: {ex.Message}");
+            ShowError($"A pálya betöltése nem sikerült: {ex.Message}");
         }
     }
 
-    private void ShowBoardError(string message)
+    /// <summary>Hibaüzenet az oldalpanel információs mezőjében (a hosszabb szövegek is elférnek).</summary>
+    private void ShowError(string message)
     {
         _spaceInfo.ForeColor = Theme.Error;
         _spaceInfo.Text = message;

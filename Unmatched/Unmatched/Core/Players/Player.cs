@@ -39,5 +39,16 @@ public class Player
         }
     }
 
+    /// <summary>A húzópakli tetejéről a kézbe húz egy lapot. Null, ha a pakli üres.</summary>
+    public Card? DrawOne()
+    {
+        if (DrawPile.Count == 0) return null;
+
+        var card = DrawPile[^1];
+        DrawPile.RemoveAt(DrawPile.Count - 1);
+        Hand.Add(card);
+        return card;
+    }
+
     public override string ToString() => Name;
 }
