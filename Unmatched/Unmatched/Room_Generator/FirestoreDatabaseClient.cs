@@ -13,8 +13,7 @@ public class FirestoreDatabaseClient : IDatabaseClient
     private readonly FirestoreDb _db;
 
     public FirestoreDatabaseClient(FirestoreDb db) => _db = db;
-
-    /// <summary>Hitelesítés: GOOGLE_APPLICATION_CREDENTIALS környezeti változó a kulcsfájlra mutat.</summary>
+   
     public static FirestoreDatabaseClient Create(string projectId = "szoftfejleszt") =>
         new(FirestoreDb.Create(projectId));
 

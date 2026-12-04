@@ -10,7 +10,6 @@ public record HeroOption(string Id, string DisplayName, string SidekickId, strin
 
 public static class HeroCatalog
 {
-    // FIGYELEM: az Id-k és a sidekick nevek egyezzenek a Firestore "heroes" gyűjtemény / CharacterDef azonosítóival.
     public static readonly IReadOnlyList<HeroOption> All = new[]
     {
         new HeroOption("Arthur", "King Arthur", "Merlin", ImageFolder: "king_arthur", ImageName: "Arthur"),

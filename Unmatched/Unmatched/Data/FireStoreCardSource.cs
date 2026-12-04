@@ -1,74 +1,106 @@
 ﻿using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Unmatched.Core.Cards;
-using Unmatched.Data;
 
-namespace Unmatched.UI.Data;
+namespace Unmatched.Data;
 
 /// <summary>
 /// Lekérdezi a kártyákat a Firestore-ból a REST felületen (nincs szükség service account kulcsra, ezért
 /// minden csapattárs gépén működik). Ehhez a Firestore szabályainak engedniük kell a kártyák olvasását.
 ///
-/// Gyűjteménycsoport-lekérdezést használ: megtalálja a CollectionId nevű gyűjteményt, akár a gyökérben van,
-/// akár egy hős dokumentuma alatt (pl. heroes/Arthur/cards).
+/// A kártyák helye: heroes/{hős azonosítója}/cards/{azonosító}, pl. heroes/Arthur/cards/26.
+/// A sidekick lapjai is ebben a gyűjteményben vannak (a whos_card = 2 jelzi őket).
 /// </summary>
 public static class FirestoreCardSource
 {
     public const string ProjectId = "szoftfejleszt";
 
-    public const string CollectionId = "cards";
+    private const string HeroesCollection = "heroes";
+    private const string CardsCollection = "cards";
+    private const int PageSize = 300;
 
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
-    public static async Task<IReadOnlyList<CardRecord>> FetchAsync(HttpClient? http = null, CancellationToken cancellationToken = default)
+    /// <param name="heroIds">Mely hősök kártyáit kérje. Alapból a HeroCatalog hősei (a dokumentumazonosítók: Arthur, Medusa).</param>
+    public static async Task<IReadOnlyList<CardRecord>> FetchAsync(
+        IEnumerable<string>? heroIds = null, HttpClient? http = null, CancellationToken cancellationToken = default)
     {
         var client = http ?? SharedHttp;
-        var url = $"https://firestore.googleapis.com/v1/projects/{ProjectId}/databases/(default)/documents:runQuery";
-        var body = "{\"structuredQuery\":{\"from\":[{\"collectionId\":\"" + CollectionId + "\",\"allDescendants\":true}]}}";
-
-        using var content = new StringContent(body, Encoding.UTF8, "application/json");
-        using var response = await client.PostAsync(url, content, cancellationToken);
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            string hint = (int)response.StatusCode == 403
-                ? " (a Firestore szabályai nem engedik a kártyák olvasását)"
-                : "";
-            throw new InvalidOperationException($"Firestore hiba: {(int)response.StatusCode}{hint} {Shorten(json)}");
-        }
-
-        return ParseQueryResponse(json);
-    }
-
-    /// <summary>A runQuery válaszából kártyák. A válasz egy lista, elemei { document: {...}, readTime: ... }.</summary>
-    public static IReadOnlyList<CardRecord> ParseQueryResponse(string json)
-    {
-        using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array)
-            throw new InvalidOperationException($"Váratlan Firestore válasz: {Shorten(json)}");
+        var ids = heroIds ?? HeroCatalog.All.Select(h => h.Id);
 
         var records = new List<CardRecord>();
-        foreach (var item in doc.RootElement.EnumerateArray())
+        foreach (var heroId in ids)
         {
-            // üres találatnál az elemben csak a readTime van
-            if (!item.TryGetProperty("document", out var document)) continue;
-            if (!document.TryGetProperty("fields", out var fields)) continue;
+            var heroCards = await FetchHeroAsync(client, heroId, cancellationToken);
+            if (heroCards.Count == 0)
+                throw new InvalidOperationException(
+                    $"A {HeroesCollection}/{heroId}/{CardsCollection} gyűjtemény üres vagy nem létezik " +
+                    "(ellenőrizd a hős dokumentumának azonosítóját a Firestore-ban).");
 
-            records.Add(ToRecord(fields));
+            records.AddRange(heroCards);
+        }
+        return records;
+    }
+
+    private static async Task<IReadOnlyList<CardRecord>> FetchHeroAsync(HttpClient client, string heroId, CancellationToken ct)
+    {
+        var records = new List<CardRecord>();
+        string? pageToken = null;
+
+        do
+        {
+            var url = $"https://firestore.googleapis.com/v1/projects/{ProjectId}/databases/(default)/documents/" +
+                      $"{HeroesCollection}/{Uri.EscapeDataString(heroId)}/{CardsCollection}?pageSize={PageSize}";
+            if (pageToken != null) url += "&pageToken=" + Uri.EscapeDataString(pageToken);
+
+            using var response = await client.GetAsync(url, ct);
+            var json = await response.Content.ReadAsStringAsync(ct);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                string hint = (int)response.StatusCode == 403
+                    ? " (a Firestore szabályai nem engedik a kártyák olvasását)"
+                    : "";
+                throw new InvalidOperationException($"Firestore hiba: {(int)response.StatusCode}{hint} {Shorten(json)}");
+            }
+
+            records.AddRange(ParseListResponse(json, heroId, out pageToken));
+        }
+        while (pageToken != null);
+
+        return records;
+    }
+
+    /// <summary>
+    /// Egy gyűjtemény listázásának válaszából kártyák. A válasz { documents: [ { name, fields } ... ], nextPageToken }
+    /// alakú; üres gyűjteménynél a "documents" mező hiányzik.
+    /// </summary>
+    public static IReadOnlyList<CardRecord> ParseListResponse(string json, string heroId, out string? nextPageToken)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        nextPageToken = root.TryGetProperty("nextPageToken", out var token) ? token.GetString() : null;
+
+        var records = new List<CardRecord>();
+        if (root.TryGetProperty("documents", out var documents))
+        {
+            foreach (var document in documents.EnumerateArray())
+                if (document.TryGetProperty("fields", out var fields))
+                    records.Add(ToRecord(fields, heroId));
         }
         return records;
     }
 
     // ---------- mezők olvasása ----------
 
-    private static CardRecord ToRecord(JsonElement fields)
+    private static CardRecord ToRecord(JsonElement fields, string pathHeroId)
     {
         string title = GetString(fields, "title");
+        string heroId = GetString(fields, "hero_id");
 
         return new CardRecord(
-            HeroId: GetString(fields, "hero_id"),
+            HeroId: heroId.Length > 0 ? heroId : pathHeroId,   // ha a mező hiányzik, a dokumentum helye dönt
             Title: title,
             Type: ParseType(GetString(fields, "type"), title),
             CombatValue: GetInt(fields, "combat_value", 0),
