@@ -1,5 +1,4 @@
 ﻿using System.Text.Json;
-using Unmatched.UI.Data;
 
 namespace Unmatched.Data;
 
@@ -36,7 +35,7 @@ public class CardCatalog
             var records = await FirestoreCardSource.FetchAsync();
             if (records.Count == 0)
                 throw new InvalidOperationException(
-                    $"A Firestore '{FirestoreCardSource.CollectionId}' gyűjteménye üres vagy nem létezik.");
+                    "A Firestore heroes/{hős}/cards gyűjteményei üresek vagy nem léteznek.");
 
             SaveCache(records);
             _current = new CardCatalog(records, "Firestore");
