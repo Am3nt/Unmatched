@@ -11,6 +11,9 @@ public class TurnManager
     public Player? Active { get; private set; }
     public int ActionsRemaining { get; private set; }
 
+    /// <summary>Akkor sül el, ha változik a soron lévő játékos vagy a hátralévő akciók száma (a felület ebből frissít).</summary>
+    public event Action? Changed;
+
     public TurnManager(IEnumerable<IGameAction>? actions = null)
     {
         _actions = (actions ?? new IGameAction[]
@@ -24,6 +27,7 @@ public class TurnManager
         Active = player;
         ActionsRemaining = ActionsPerTurn;
         state.Log($"--- {player.Name} köre ---");
+        Changed?.Invoke();
 
         while (ActionsRemaining > 0 && !state.IsGameOver)
         {
@@ -35,9 +39,11 @@ public class TurnManager
 
             await chosen.ExecuteAsync(state, player, input);
             ActionsRemaining--;   // csak sikeres végrehajtás után csökken
+            Changed?.Invoke();
         }
 
         Active = null;
+        Changed?.Invoke();
     }
 
     /// <summary>Körök egymás után, amíg valamelyik hős el nem esik. Visszaadja a győztest.</summary>

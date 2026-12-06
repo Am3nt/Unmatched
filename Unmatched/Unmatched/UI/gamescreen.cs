@@ -1,38 +1,53 @@
-﻿using Unmatched.Core.Board;
+﻿using System.Text;
+using Unmatched.Core.Board;
 using Unmatched.Core.Cards;
+using Unmatched.Core.Game;
 using Unmatched.Core.Players;
 using Unmatched.Data;
+using Unmatched.Input;
 using Unmatched.UI.Services;
 using Unmatched.UI.Ui;
 
 namespace Unmatched.UI.Screens;
 
+/// <summary>Kik játszanak és milyen hősökkel. A Seed-ből számolódik minden véletlen (keverés, kezdőjátékos).</summary>
+public record GameParticipants(string LocalName, string LocalHeroId, string OpponentName, string OpponentHeroId, string Seed)
+{
+    /// <summary>A lobby végéről: a saját és az ellenfél adatai.</summary>
+    public static GameParticipants From(RoomInfo room, RoomState state)
+    {
+        var me = state.Players.FirstOrDefault(p => p.UserId == room.UserId);
+        var opponent = state.Players.FirstOrDefault(p => p.UserId != room.UserId);
+        return new GameParticipants(room.PlayerName, me?.Hero ?? "", opponent?.Name ?? "Gép", opponent?.Hero ?? "", room.Code);
+    }
+}
+
 /// <summary>
-/// A játékképernyő váza: ide lép be mindkét játékos, miután mindketten hőst választottak.
-/// A kártyák a Firestore-ból jönnek (CardCatalog). A saját paklit a szoba kódjából és a felhasználó azonosítójából
-/// számolt maggal keveri meg, így ugyanazt a sorrendet bármelyik gép ki tudja számolni.
-/// A "Húzás" és "Eldobás" gombok próbagombok: a valódi játékban a Manőver akció húz, a kijátszás dob.
+/// A játékképernyő: egy valódi, játszható játék. A GameSetup felépíti a játékot (hősök, sidekickek, paklik, kezdőmezők),
+/// a TurnManager viszi a köröket, az ember a UiPlayerInput-on keresztül, az ellenfél a BotPlayerInput-on keresztül
+/// válaszol a motor kérdéseire.
+/// IDEIGLENES: az ellenfelet a gép vezérli, a hálózati szinkron még nincs kész. A lobbyból érkezve is ez történik
+/// (a másik gép a saját képernyőjén a saját, független játékát játssza).
 /// </summary>
 public class GameScreen : ScreenBase
 {
-    private const int PollIntervalMs = 1500;
     private const int SidePanelWidth = 300;
     private const int TopBarHeight = 56;
+    private const int PromptBarHeight = 54;
     private const int HandBarHeight = 200;
-    private const int HandSidebarWidth = 190;
+    private const int HandSidebarWidth = 170;
     private const string LayoutFile = @"Data\Maps\BPRD_HQ.layout.json";
     private const string SpaceHint = "Vidd az egeret egy mező fölé a részletekért.";
 
-    private readonly IRoomService _rooms;
-    private readonly RoomInfo _room;
+    private readonly GameParticipants _participants;
+    private readonly IRoomService? _rooms;
+    private readonly RoomInfo? _room;
     private readonly Action _onLeave;
-    private readonly Action _onRoomClosed;
-    private readonly CancellationTokenSource _cts = new();
-    private readonly List<Bitmap> _images = new();
-    private readonly string _headerText;
 
     private readonly BoardView _board = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     private readonly HandView _hand = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+    private readonly PromptBar _prompt = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 300 };
 
     // nagyított kártya, amíg az egér egy lap fölött van (a képernyőn lebeg, nem része az elrendezésnek)
     private readonly PictureBox _preview = new()
@@ -51,83 +66,95 @@ public class GameScreen : ScreenBase
         ForeColor = Theme.TextPrimary,
         Font = new Font("Segoe UI", 11f),
         TextAlign = ContentAlignment.MiddleLeft,
+        AutoEllipsis = true,
         BackColor = Color.Transparent
+    };
+
+    private readonly Label _status = new()
+    {
+        Dock = DockStyle.Fill,
+        ForeColor = Theme.TextPrimary,
+        Font = new Font("Segoe UI", 9f),
+        BackColor = Color.Transparent
+    };
+
+    private readonly TextBox _log = new()
+    {
+        Dock = DockStyle.Fill,
+        Multiline = true,
+        ReadOnly = true,
+        ScrollBars = ScrollBars.Vertical,
+        BorderStyle = BorderStyle.None,
+        BackColor = Theme.Surface,
+        ForeColor = Theme.TextPrimary,
+        Font = new Font("Segoe UI", 9f)
     };
 
     private readonly Label _spaceInfo = new()
     {
-        AutoSize = false,
-        Size = new Size(SidePanelWidth - 40, 90),
+        Dock = DockStyle.Fill,
         ForeColor = Theme.TextMuted,
-        Font = new Font("Segoe UI", 10f),
+        Font = new Font("Segoe UI", 9f),
         BackColor = Color.Transparent,
-        Margin = new Padding(0, 10, 0, 0),
         Text = SpaceHint
     };
 
     private readonly Label _counts = new()
     {
-        Location = new Point(8, 6),
-        Size = new Size(HandSidebarWidth - 16, 58),
+        Dock = DockStyle.Fill,
+        Padding = new Padding(8, 8, 0, 0),
         ForeColor = Theme.TextPrimary,
         Font = new Font("Segoe UI", 10f),
-        BackColor = Color.Transparent,
-        Text = "Kártyák betöltése…"
-    };
-
-    private readonly Label _handMessage = new()
-    {
-        Location = new Point(8, 142),
-        Size = new Size(HandSidebarWidth - 16, 52),
-        ForeColor = Theme.TextMuted,
-        Font = new Font("Segoe UI", 9f),
         BackColor = Color.Transparent
     };
 
     private readonly Button _leaveButton;
-    private readonly Button _drawButton;
-    private readonly Button _discardButton;
 
     private MapLayout? _map;
-    private Player? _player;   // a saját pakli, kéz és dobópakli (később a GameState része lesz)
+    private GameState? _state;
+    private Player? _local;
+    private TurnManager? _turns;
+    private UiPlayerInput? _input;
 
-    /// <param name="state">A szoba állapota a hősválasztás végén (kinek mi a hőse).</param>
-    /// <param name="onLeave">Kilépés után hívódik (a host szobája törlődik).</param>
-    /// <param name="onRoomClosed">Akkor hívódik, ha a szoba megszűnt (a host kilépett).</param>
+    /// <summary>A lobbyból: a szobában lévő két játékos.</summary>
     public GameScreen(IRoomService rooms, RoomInfo room, RoomState state, Action onLeave, Action onRoomClosed)
+        : this(GameParticipants.From(room, state), rooms, room, onLeave, onRoomClosed)
     {
+    }
+
+    /// <summary>Gyakorló játék a lobby nélkül (a MainForm F10 gyorsbillentyűje ezt nyitja meg).</summary>
+    public GameScreen(GameParticipants participants, Action onLeave)
+        : this(participants, null, null, onLeave, null)
+    {
+    }
+
+    private GameScreen(GameParticipants participants, IRoomService? rooms, RoomInfo? room, Action onLeave, Action? onRoomClosed)
+    {
+        _participants = participants;
         _rooms = rooms;
         _room = room;
         _onLeave = onLeave;
-        _onRoomClosed = onRoomClosed;
 
         Content.Visible = false;   // ez a képernyő nem a középre igazított oszlopot használja
-
-        var me = state.Players.FirstOrDefault(p => p.UserId == room.UserId);
-        var opponent = state.Players.FirstOrDefault(p => p.UserId != room.UserId);
-        _headerText = $"Szoba {room.Code} · {room.PlayerName} ({HeroName(me)}) vs {opponent?.Name ?? "…"} ({HeroName(opponent)})";
-        _info.Text = _headerText;
 
         _leaveButton = Theme.SecondaryButton("Kilépés", () => _ = LeaveAsync());
         _leaveButton.Size = new Size(160, 40);
         _leaveButton.Location = new Point(8, 8);
         _leaveButton.Margin = Padding.Empty;
 
-        _drawButton = MakeHandButton("Húzás (próba)", new Point(8, 66), DrawCard);
-        _discardButton = MakeHandButton("Eldobás (próba)", new Point(8, 104), DiscardSelected);
-
-        // háromsoros elrendezés: felső sáv / pálya + oldalpanel / kéz
+        // elrendezés: felső sáv / pálya + oldalpanel / kérdés-sáv / kéz
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 3,
+            RowCount = 4,
             BackColor = Color.Transparent
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SidePanelWidth));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, TopBarHeight));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, PromptBarHeight));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, HandBarHeight));
 
         var topBar = BuildTopBar();
@@ -135,10 +162,14 @@ public class GameScreen : ScreenBase
         root.SetColumnSpan(topBar, 2);
 
         root.Controls.Add(_board, 0, 1);
-        root.Controls.Add(BuildSidePanel(state), 1, 1);
+        root.Controls.Add(_prompt, 0, 2);
+
+        var side = BuildSidePanel();
+        root.Controls.Add(side, 1, 1);
+        root.SetRowSpan(side, 2);
 
         var handBar = BuildHandBar();
-        root.Controls.Add(handBar, 0, 2);
+        root.Controls.Add(handBar, 0, 3);
         root.SetColumnSpan(handBar, 2);
 
         Controls.Add(root);
@@ -147,19 +178,22 @@ public class GameScreen : ScreenBase
         _board.SpaceHovered += space => _spaceInfo.Text = space != null ? Describe(space) : SpaceHint;
         _hand.CardHovered += OnCardHovered;
 
+        _timer.Tick += (_, _) => RefreshAll();
+        _timer.Start();
+
+        _info.Text = BuildInfo();
         LoadBoard();
-        _ = LoadCardsAsync(me?.Hero);
-        _ = WatchAsync();
+        _ = PlayAsync();
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            _cts.Cancel();   // leáll a szoba figyelése
+            _timer.Stop();
+            _timer.Dispose();
+            _input?.Cancel();        // a függő kérdés megszakad, a motor leáll
             _preview.Image = null;   // a kártyaképek közösek (CardImages), nem ezt a vezérlőt illeti a felszabadításuk
-            foreach (var image in _images) image.Dispose();
-            _images.Clear();
         }
         base.Dispose(disposing);
     }
@@ -174,7 +208,7 @@ public class GameScreen : ScreenBase
         return bar;
     }
 
-    private Control BuildSidePanel(RoomState state)
+    private Control BuildSidePanel()
     {
         var panel = new Panel
         {
@@ -184,80 +218,24 @@ public class GameScreen : ScreenBase
             Margin = Padding.Empty
         };
 
-        var column = new FlowLayoutPanel
+        var table = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
+            ColumnCount = 1,
+            RowCount = 3,
             BackColor = Color.Transparent
         };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 170));
+        table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
 
-        // felül az ellenfél, alatta te
-        foreach (var player in state.Players.OrderBy(p => p.UserId == _room.UserId ? 1 : 0))
-            column.Controls.Add(BuildPlayerCard(player, isMe: player.UserId == _room.UserId));
+        table.Controls.Add(_status, 0, 0);
+        table.Controls.Add(_log, 0, 1);
+        table.Controls.Add(_spaceInfo, 0, 2);
 
-        column.Controls.Add(_spaceInfo);
-        panel.Controls.Add(column);
+        panel.Controls.Add(table);
         return panel;
-    }
-
-    private Control BuildPlayerCard(PlayerState player, bool isMe)
-    {
-        var hero = HeroCatalog.Find(player.Hero);
-        var image = hero != null ? HeroImages.Load(hero) : null;
-        if (image != null) _images.Add(image);
-
-        // a keret színe: a te kártyád piros
-        var frame = new Panel
-        {
-            Size = new Size(SidePanelWidth - 20, 144),
-            BackColor = isMe ? Theme.Accent : Theme.Surface,
-            Padding = new Padding(3),
-            Margin = new Padding(0, 0, 0, 10)
-        };
-
-        var inner = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
-        frame.Controls.Add(inner);
-
-        inner.Controls.Add(new PictureBox
-        {
-            Location = new Point(8, 8),
-            Size = new Size(96, 122),
-            SizeMode = PictureBoxSizeMode.Zoom,
-            Image = image,
-            BackColor = Theme.Surface
-        });
-
-        const int textLeft = 114;
-        int textWidth = SidePanelWidth - 20 - 6 - textLeft - 6;
-
-        inner.Controls.Add(MakeCardLabel(player.Name, new Point(textLeft, 10), textWidth, 12f, FontStyle.Bold, Theme.TextPrimary));
-        inner.Controls.Add(MakeCardLabel($"Hős: {HeroName(player)}", new Point(textLeft, 44), textWidth, 10f, FontStyle.Regular, Theme.TextPrimary));
-        inner.Controls.Add(MakeCardLabel($"Segéd: {hero?.SidekickId ?? "—"}", new Point(textLeft, 70), textWidth, 10f, FontStyle.Regular, Theme.TextMuted));
-        if (isMe)
-            inner.Controls.Add(MakeCardLabel("● Te vagy", new Point(textLeft, 100), textWidth, 10f, FontStyle.Bold, Theme.Accent));
-
-        return frame;
-    }
-
-    private static Label MakeCardLabel(string text, Point location, int width, float size, FontStyle style, Color color) => new()
-    {
-        Text = text,
-        Location = location,
-        Size = new Size(width, 26),
-        AutoEllipsis = true,
-        Font = new Font("Segoe UI", size, style),
-        ForeColor = color,
-        BackColor = Color.Transparent
-    };
-
-    private static Button MakeHandButton(string text, Point location, Action onClick)
-    {
-        var button = Theme.SecondaryButton(text, onClick);
-        button.Size = new Size(HandSidebarWidth - 16, 34);
-        button.Location = location;
-        button.Margin = Padding.Empty;
-        return button;
     }
 
     private Control BuildHandBar()
@@ -274,94 +252,125 @@ public class GameScreen : ScreenBase
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, HandSidebarWidth));
         bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var side = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Margin = Padding.Empty };
-        side.Controls.Add(_counts);
-        side.Controls.Add(_drawButton);
-        side.Controls.Add(_discardButton);
-        side.Controls.Add(_handMessage);
-
         bar.Controls.Add(_hand, 0, 0);
-        bar.Controls.Add(side, 1, 0);
+        bar.Controls.Add(_counts, 1, 0);
         return bar;
     }
 
-    private static string HeroName(PlayerState? player) =>
-        HeroCatalog.Find(player?.Hero)?.DisplayName ?? "—";
+    // ---------- a játék ----------
 
-    // ---------- kártyák ----------
-
-    /// <summary>Betölti a kártyákat, megépíti a saját paklit, megkeveri és kiosztja a kezdőkezet.</summary>
-    private async Task LoadCardsAsync(string? heroId)
+    private async Task PlayAsync()
     {
-        if (heroId == null)
-        {
-            ShowError("Nincs kiválasztott hős, ezért nincs pakli.");
-            return;
-        }
-
         try
         {
-            var catalog = await CardCatalog.GetAsync();
+            _prompt.Idle("Játék előkészítése…");
+            if (_map == null) throw new InvalidOperationException("A pálya nem töltődött be.");
+
+            var setups = new[]
+            {
+                new PlayerSetup("local", _participants.LocalName, _participants.LocalHeroId),
+                new PlayerSetup("bot", _participants.OpponentName, _participants.OpponentHeroId)
+            };
+            var setup = await GameSetup.CreateAsync(_map, setups, _participants.Seed);
             if (IsDisposed) return;
 
-            var deck = catalog.DeckFor(heroId);
-            if (deck.Count == 0)
-            {
-                ShowError($"A(z) '{heroId}' hőshöz nem található kártya a(z) {catalog.Source} adataiban.");
-                return;
-            }
+            _state = setup.State;
+            _local = setup.PlayersByKey["local"];
+            var opponent = setup.PlayersByKey["bot"];
 
-            // Ugyanabból a szobakódból és felhasználó-azonosítóból bármelyik gép ugyanazt a sorrendet számolja ki.
-            var rng = new Random(DeckBuilder.SeedFrom($"{_room.Code}:{_room.UserId}"));
-            _player = new Player(_room.PlayerName);
-            DeckBuilder.Build(_player, deck, rng);
+            var router = new PlayerInputRouter();
+            _input = new UiPlayerInput(_board, _hand, _prompt, RefreshAll);
+            router.Assign(_local, _input);
+            router.Assign(opponent, new BotPlayerInput());
 
-            _handMessage.Text = $"Kártyák forrása: {catalog.Source}";
-            RefreshHand();
+            _state.Logged += AppendLog;
+            _turns = new TurnManager();
+            _turns.Changed += RefreshAll;
+
+            var catalog = await CardCatalog.GetAsync();
+            AppendLog($"Kártyák forrása: {catalog.Source}.");
+            foreach (var player in _state.Players)
+                AppendLog($"{player.Name}: {string.Join(", ", player.Fighters.Select(f => $"{f.Name} ({f.MaxHealth} HP)"))}");
+            AppendLog($"Kezd: {_state.Players[0].Name}.");
+            RefreshAll();
+
+            var winner = await _turns.RunGameAsync(_state, router);
+            if (IsDisposed) return;
+
+            RefreshAll();
+            string result = winner == _local ? "Győztél!" : $"Vesztettél. Győztes: {winner?.Name}";
+            _prompt.Show($"Játék vége. {result}", ("Vissza", () => _ = LeaveAsync()));
+        }
+        catch (OperationCanceledException)
+        {
+            // kilépés közben megszakadt a játék
         }
         catch (Exception ex)
         {
             if (IsDisposed) return;
-            _counts.Text = "Nincs pakli";
-            ShowError($"Kártyák: {ex.Message}");
+            AppendLog($"HIBA: {ex.Message}");
+            _prompt.Idle("A játék nem indítható, a részletek a naplóban.");
         }
     }
 
-    private void DrawCard()
+    // ---------- megjelenítés ----------
+
+    /// <summary>A kéz, a számlálók, az állapot és a pálya frissítése a játék mai állapota szerint.</summary>
+    private void RefreshAll()
     {
-        if (_player == null) return;
+        if (IsDisposed) return;
 
-        var card = _player.DrawOne();
-        _handMessage.Text = card == null
-            ? "Elfogyott a pakli. (A szabály szerint ilyenkor sebzés jár.)"
-            : $"Húztál: {card.Name}";
-        RefreshHand();
-    }
-
-    private void DiscardSelected()
-    {
-        if (_player == null) return;
-
-        var card = _hand.SelectedCard;
-        if (card == null)
+        if (_local != null)
         {
-            _handMessage.Text = "Előbb kattints egy kártyára a kézben.";
-            return;
+            _hand.SetCards(_local.Hand);
+            _counts.Text = $"Húzópakli: {_local.DrawPile.Count}\nKéz: {_local.Hand.Count}\nDobópakli: {_local.DiscardPile.Count}";
         }
 
-        _player.Hand.Remove(card);
-        _player.DiscardPile.Add(card);
-        _handMessage.Text = $"Eldobtad: {card.Name}";
-        RefreshHand();
+        _status.Text = BuildStatus();
+        _info.Text = BuildInfo();
+        _board.Invalidate();
     }
 
-    /// <summary>A kéz és a számlálók frissítése a játékos állapota szerint.</summary>
-    private void RefreshHand()
+    private string BuildStatus()
     {
-        if (_player == null) return;
+        if (_state == null) return "";
 
-        _hand.SetCards(_player.Hand);
-        _counts.Text = $"Húzópakli: {_player.DrawPile.Count}\nKéz: {_player.Hand.Count}\nDobópakli: {_player.DiscardPile.Count}";
+        var sb = new StringBuilder();
+        foreach (var player in _state.Players)
+        {
+            string who = player == _local ? "Te" : "Gép";
+            string turn = _turns?.Active == player ? "   ◀ köre" : "";
+            sb.AppendLine($"{who}: {player.Name}{turn}");
+            foreach (var fighter in player.Fighters)
+                sb.AppendLine($"   {fighter.Name}: {(fighter.IsDefeated ? "elesett" : $"{fighter.CurrentHealth}/{fighter.MaxHealth}")}");
+        }
+        return sb.ToString();
+    }
+
+    private string BuildInfo()
+    {
+        string text = $"{_participants.LocalName} ({_participants.LocalHeroId}) vs {_participants.OpponentName} ({_participants.OpponentHeroId})";
+        if (_room != null) text = $"Szoba {_room.Code} · {text}";
+        if (_turns?.Active is { } active)
+            text += $" · {active.Name} köre, hátralévő akciók: {_turns.ActionsRemaining}";
+        if (_room != null) text += " · (ideiglenes: az ellenfelet a gép vezérli)";
+        return text;
+    }
+
+    private void AppendLog(string message)
+    {
+        if (!IsDisposed) _log.AppendText(message + Environment.NewLine);
+    }
+
+    private string Describe(Space space)
+    {
+        if (_map == null) return "";
+
+        var layout = _map.LayoutOf(space);
+        var zones = string.Join(", ", space.Zones.OrderBy(z => z)
+            .Select(z => _map.ZoneNames.TryGetValue(z, out var name) ? name.Replace('_', ' ') : z.ToString()));
+        var who = space.Occupant != null ? $"\n{space.Occupant}" : "";
+        return $"Mező {layout.Row},{layout.Col}\nZónák: {zones}\nSzomszédok: {space.Adjacent.Count}{who}";
     }
 
     /// <summary>A kéz fölé vitt kártya nagyított képe a kéz fölött.</summary>
@@ -406,11 +415,11 @@ public class GameScreen : ScreenBase
         try
         {
             var layoutPath = ProjectFiles.Find(LayoutFile);
-            if (layoutPath == null) { ShowError($"Nem található: {LayoutFile}"); return; }
+            if (layoutPath == null) { AppendLog($"HIBA: nem található: {LayoutFile}"); return; }
 
             var map = MapLayout.LoadFromFile(layoutPath);
             var imagePath = ProjectFiles.Find(map.ImagePath.Replace('/', '\\'));
-            if (imagePath == null) { ShowError($"Nem található a pálya képe: {map.ImagePath}"); return; }
+            if (imagePath == null) { AppendLog($"HIBA: nem található a pálya képe: {map.ImagePath}"); return; }
 
             using var stream = File.OpenRead(imagePath);
             using var image = Image.FromStream(stream);
@@ -420,76 +429,23 @@ public class GameScreen : ScreenBase
         }
         catch (Exception ex)
         {
-            ShowError($"A pálya betöltése nem sikerült: {ex.Message}");
+            AppendLog($"HIBA: a pálya betöltése nem sikerült: {ex.Message}");
         }
     }
 
-    /// <summary>Hibaüzenet az oldalpanel információs mezőjében (a hosszabb szövegek is elférnek).</summary>
-    private void ShowError(string message)
-    {
-        _spaceInfo.ForeColor = Theme.Error;
-        _spaceInfo.Text = message;
-    }
+    // ---------- kilépés ----------
 
-    private string Describe(Space space)
-    {
-        var layout = _map!.LayoutOf(space);
-        var zones = string.Join(", ", space.Zones.OrderBy(z => z)
-            .Select(z => _map.ZoneNames.TryGetValue(z, out var name) ? name.Replace('_', ' ') : z.ToString()));
-        var who = space.Occupant != null ? $"\n{space.Occupant}" : "";
-        return $"Mező {layout.Row},{layout.Col}\nZónák: {zones}\nSzomszédok: {space.Adjacent.Count}{who}";
-    }
-
-    // ---------- a szoba figyelése ----------
-
-    private async Task WatchAsync()
-    {
-        try
-        {
-            while (!_cts.IsCancellationRequested)
-            {
-                await Task.Delay(PollIntervalMs, _cts.Token);
-
-                try
-                {
-                    var state = await _rooms.GetRoomStateAsync(_room.Code);
-                    if (IsDisposed || _cts.IsCancellationRequested) return;
-
-                    if (state == null)
-                    {
-                        // a host kilépett, a szoba törlődött
-                        _cts.Cancel();
-                        try { await _rooms.LeaveRoomAsync(); } catch (Exception) { }   // csak a helyi állapotot törli
-                        if (!IsDisposed) _onRoomClosed();
-                        return;
-                    }
-
-                    bool opponentHere = state.Players.Any(p => p.UserId != _room.UserId);
-                    _info.ForeColor = opponentHere ? Theme.TextPrimary : Theme.Error;
-                    _info.Text = opponentHere ? _headerText : $"{_headerText} · az ellenfél kilépett";
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    if (IsDisposed) return;
-                    _info.ForeColor = Theme.Error;
-                    _info.Text = "Kapcsolati hiba, újrapróbálkozás…";
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // a képernyő bezárult
-        }
-    }
-
-    /// <summary>Host: törli a szobát. Vendég: kilép belőle. Utána visszalép.</summary>
+    /// <summary>Megszakítja a játékot; a lobbyból érkezve a host törli a szobát, a vendég kilép belőle. Utána visszalép.</summary>
     private async Task LeaveAsync()
     {
         _leaveButton.Enabled = false;
-        _cts.Cancel();
+        _input?.Cancel();
 
-        try { await _rooms.LeaveRoomAsync(); }
-        catch (Exception) { /* legjobb szándékkal: ha nincs net, a szoba az adatbázisban marad */ }
+        if (_rooms != null)
+        {
+            try { await _rooms.LeaveRoomAsync(); }
+            catch (Exception) { /* legjobb szándékkal: ha nincs net, a szoba az adatbázisban marad */ }
+        }
 
         if (!IsDisposed) _onLeave();
     }

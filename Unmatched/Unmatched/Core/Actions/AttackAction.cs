@@ -16,15 +16,14 @@ public class AttackAction : IGameAction
     public override string ToString() => Name;
 
     private IEnumerable<Fighter> PossibleAttackers(GameState state, Player player) =>
-        player.AliveFighters.Where(f => state.Board.TargetsFor(f).Count > 0);
+        player.AliveFighters.Where(f => state.Board.TargetsFor(f).Count > 0 && _resolver.LegalAttackCards(f).Count > 0);
 
-    public bool CanExecute(GameState state, Player player) =>
-        _resolver.LegalAttackCards(player.Hero).Count > 0 && PossibleAttackers(state, player).Any();
+    public bool CanExecute(GameState state, Player player) => PossibleAttackers(state, player).Any();
 
     public async Task ExecuteAsync(GameState state, Player player, IPlayerInput input)
     {
         var attackers = PossibleAttackers(state, player).ToList();
-        if (attackers.Count == 0 || _resolver.LegalAttackCards(player.Hero).Count == 0)
+        if (attackers.Count == 0)
             throw new InvalidOperationException("A támadás most nem hajtható végre.");
 
         var attacker = attackers.Count == 1

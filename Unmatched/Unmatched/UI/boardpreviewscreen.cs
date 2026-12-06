@@ -109,8 +109,8 @@ public class BoardPreviewScreen : ScreenBase
         var p1 = new Player("1. játékos");
         var p2 = new Player("2. játékos");
 
-        var arthur = new Hero("Arthur", p1, 16, 2, false);
-        var merlin = new Sidekick("Merlin", arthur, 6, 3, true);
+        var arthur = new Hero("Arthur", p1, 18, 2, false);   // a Firestore adatai: 18 HP, mozgás 2, közelharci
+        var merlin = new Sidekick("Merlin", arthur, 7, 2, true);   // a Firestore adatai: 7 HP, mozgás 2, távolsági
         var medusa = new Hero("Medúza", p2, 16, 2, true);
         var harpy = new Sidekick("Hárpia", medusa, 1, 3, false);
 

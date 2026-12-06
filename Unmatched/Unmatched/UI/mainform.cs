@@ -22,10 +22,20 @@ public class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Theme.Background;
 
-        SetScreen(BuildTitle());
+        KeyPreview = true;
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.F10) GoTo(BuildPractice);
+        };
+
+    SetScreen(BuildTitle());
+
     }
 
-    // Screens are built lazily and swapped with BeginInvoke, so a button never disposes its own screen mid-click.
+    private ScreenBase BuildPractice() =>
+    new GameScreen(new GameParticipants("Te", "Arthur", "Gép", "Medusa", Environment.TickCount.ToString()),
+                   onLeave: () => GoTo(BuildTitle));
+
     private void GoTo(Func<ScreenBase> build) => BeginInvoke(new Action(() => SetScreen(build())));
 
     private ScreenBase BuildTitle() =>

@@ -7,10 +7,10 @@ namespace Unmatched.Core.Battles;
 public class CombatResolver
 {
     public IReadOnlyList<Card> LegalAttackCards(Fighter attacker) =>
-        attacker.Owner.Hand.Where(c => c.CanAttackWith).ToList();
+        attacker.Owner.Hand.Where(c => c.CanAttackWith && c.CanBePlayedBy(attacker)).ToList();
 
     public IReadOnlyList<Card> LegalDefenseCards(Fighter defender) =>
-        defender.Owner.Hand.Where(c => c.CanDefendWith).ToList();
+        defender.Owner.Hand.Where(c => c.CanDefendWith && c.CanBePlayedBy(defender)).ToList();
 
     public async Task ResolveAsync(Combat c, GameState state, IPlayerInput input)
     {
