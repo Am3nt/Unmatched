@@ -71,5 +71,12 @@ public abstract class Fighter
         return healed;
     }
 
+    //Visszahozza a legyőzött harcost teljes életerővel (pl. Medusa hárpiái). A pályára tételről a hívó gondoskodik.
+    public void Revive()
+    {
+        if (!IsDefeated) return;
+        CurrentHealth = MaxHealth;
+    }
+
     public override string ToString() => $"{Name} ({CurrentHealth}/{MaxHealth})";
 }

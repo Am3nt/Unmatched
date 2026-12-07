@@ -86,6 +86,17 @@ public class UiPlayerInput : IPlayerInput
             _onSpace = space => Done<Space?>(tcs, space);
         });
 
+    public Task<Space?> ChooseTargetSpaceAsync(Player player, string prompt, IReadOnlyList<Space> options, bool optional) =>
+        Request<Space?>(tcs =>
+        {
+            _board.SetHighlights(options, HighlightKind.Reachable);
+            if (optional)
+                _prompt.Show($"{player.Name}: {prompt} (zöld mezők)", ("Kihagyom", () => Done<Space?>(tcs, null)));
+            else
+                _prompt.Show($"{player.Name}: {prompt} (zöld mezők)");
+            _onSpace = space => Done<Space?>(tcs, space);
+        });
+
     public Task<Card> ChooseAttackCardAsync(Player player, Fighter attacker, Fighter defender, IReadOnlyList<Card> legal) =>
         Request<Card>(tcs =>
         {
@@ -103,19 +114,30 @@ public class UiPlayerInput : IPlayerInput
             _onCard = card => Done<Card?>(tcs, card);
         });
 
-    public Task<Card> ChooseCardAsync(Player player, IReadOnlyList<Card> options, string prompt) =>
-        Request<Card>(tcs =>
+    public Task<Card> ChooseCardAsync(Player player, IReadOnlyList<Card> options, string prompt)
+    {
+        // Ha a lapok nincsenek a kézben (pl. a pakli felső lapjai), felugró ablak mutatja őket.
+        if (!options.All(card => player.Hand.Contains(card)))
+        {
+            if (_cancelled) return Task.FromCanceled<Card>(new CancellationToken(true));
+
+            _refresh();
+            return Task.FromResult(CardPickerForm.Pick(_board.FindForm(), $"{player.Name}: {prompt}", options));
+        }
+
+        return Request<Card>(tcs =>
         {
             _hand.SetSelectable(options);
             _prompt.Show($"{player.Name}: {prompt}");
             _onCard = card => Done(tcs, card);
         });
+    }
 
     public Task<Card?> ChooseBoostCardAsync(Player player, IReadOnlyList<Card> hand) =>
         Request<Card?>(tcs =>
         {
             _hand.SetSelectable(hand);
-            _prompt.Show($"{player.Name}: eldobsz egy lapot a mozgás növeléséhez (boost)?",
+            _prompt.Show($"{player.Name}: eldobsz egy lapot a boosthoz? (a lap boost értéke hozzáadódik)",
                 ("Nem boostolok", () => Done<Card?>(tcs, null)));
             _onCard = card => Done<Card?>(tcs, card);
         });

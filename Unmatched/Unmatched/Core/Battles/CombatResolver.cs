@@ -62,7 +62,7 @@ public class CombatResolver
         await RunEffectsAsync(c, state, input, EffectTiming.DuringCombat);
 
         c.Phase = CombatPhase.Damage;
-        c.DamageDealt = Math.Max(0, c.AttackValue - c.DefenseValue);
+        c.DamageDealt = c.DamagePrevented ? 0 : Math.Max(0, c.AttackValue - c.DefenseValue);
         state.DealDamage(c.Defender, c.DamageDealt);
 
         // SZABÁLY-ELLENŐRZÉS: az After Combat effektek feltételei (pl. elesett tulajdonos)
@@ -84,6 +84,7 @@ public class CombatResolver
         GameState state, IPlayerInput input, EffectTiming timing)
     {
         if (card == null) return;
+        if (c.CancelledCards.Contains(card)) return;   // pl. az ellenfél Feint lapja semmissé tette
         if (timing == EffectTiming.AfterCombat && (owner.IsDefeated || state.IsGameOver)) return;
 
         foreach (var effect in card.Effects.Where(e => e.Timing == timing).ToList())

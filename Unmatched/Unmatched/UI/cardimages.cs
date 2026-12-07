@@ -56,10 +56,17 @@ public static class CardImages
         }
 
         var index = GetIndex(hero.ImageFolder);
-        if (!index.TryGetValue(Normalize(card.Name), out var candidates))
+        string key = Normalize(card.Name);
+        if (!index.TryGetValue(key, out var candidates))
         {
-            Debug.WriteLine($"[CardImages] Nem található kép: {hero.ImageFolder}\\*_{card.Name}");
-            return null;
+            // Egy-két betűs elírás (pl. a "divineInvention" képfájl a "DIVINE INTERVENTION" lapnál) még elfogadható.
+            var closest = index.Keys.Select(k => (Key: k, Distance: EditDistance(k, key))).OrderBy(x => x.Distance).FirstOrDefault();
+            if (closest.Key == null || closest.Distance > 2)
+            {
+                Debug.WriteLine($"[CardImages] Nem található kép: {hero.ImageFolder}\\*_{card.Name}");
+                return null;
+            }
+            candidates = index[closest.Key];
         }
         if (candidates.Count == 1) return candidates[0].FilePath;
 
@@ -104,6 +111,24 @@ public static class CardImages
 
         Index[imageFolder] = index;
         return index;
+    }
+
+    /// <summary>Levenshtein-távolság: hány betű beszúrásával, törlésével vagy cseréjével lesz az egyikből a másik.</summary>
+    private static int EditDistance(string a, string b)
+    {
+        var previous = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (int i = 1; i <= a.Length; i++)
+        {
+            var current = new int[b.Length + 1];
+            current[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+            previous = current;
+        }
+        return previous[b.Length];
     }
 
     private static string Normalize(string text) =>

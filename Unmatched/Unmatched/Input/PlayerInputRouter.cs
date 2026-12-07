@@ -35,6 +35,9 @@ public class PlayerInputRouter : IPlayerInput
     public Task<Space?> ChooseSpaceAsync(Player player, Fighter fighter, IReadOnlyList<Space> options) =>
         For(player).ChooseSpaceAsync(player, fighter, options);
 
+    public Task<Space?> ChooseTargetSpaceAsync(Player player, string prompt, IReadOnlyList<Space> options, bool optional) =>
+        For(player).ChooseTargetSpaceAsync(player, prompt, options, optional);
+
     public Task<Card> ChooseAttackCardAsync(Player player, Fighter attacker, Fighter defender, IReadOnlyList<Card> legal) =>
         For(player).ChooseAttackCardAsync(player, attacker, defender, legal);
 

@@ -60,6 +60,12 @@ public class BotPlayerInput : IPlayerInput
         return DistanceToEnemy(best, player) < current ? best : null;
     }
 
+    public async Task<Space?> ChooseTargetSpaceAsync(Player player, string prompt, IReadOnlyList<Space> options, bool optional)
+    {
+        await Think();
+        return options.Count == 0 ? null : Pick(options);
+    }
+
     public async Task<Card> ChooseAttackCardAsync(Player player, Fighter attacker, Fighter defender, IReadOnlyList<Card> legal)
     {
         await Think();
@@ -77,8 +83,8 @@ public class BotPlayerInput : IPlayerInput
     {
         await Think();
 
-        // A motor a kézlimit miatti eldobásnál "Kézlimit..." szöveggel kérdez: ilyenkor a leggyengébb lapot dobja.
-        if (prompt.Contains("Kézlimit", StringComparison.OrdinalIgnoreCase))
+        // Eldobásnál ("Kézlimit: dobj el egy lapot", "Dobj el egy lapot ...") a leggyengébb lapot dobja.
+        if (prompt.Contains("dobj el", StringComparison.OrdinalIgnoreCase))
             return options.OrderBy(c => c.Value + c.Boost).ThenBy(_ => _rng.Next()).First();
 
         return Pick(options);

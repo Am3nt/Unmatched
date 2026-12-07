@@ -55,7 +55,7 @@ public class GameBoard
     /// Elérhető üres mezők. Saját harcoson át lehet menni, ellenségen nem.
     /// (SZABÁLY-ELLENŐRZÉS: a mozgás pontos szabályait vesd össze a szabálykönyvvel.)
     /// </summary>
-    public IReadOnlyList<Space> ReachableSpaces(Fighter mover, int maxSpaces)
+    public IReadOnlyList<Space> ReachableSpaces(Fighter mover, int maxSpaces, bool throughEnemies = false)
     {
         var result = new List<Space>();
         if (mover.Space == null) return result;
@@ -73,7 +73,7 @@ public class GameBoard
             foreach (var n in cur.Adjacent)
             {
                 if (dist.ContainsKey(n)) continue;
-                if (n.Occupant != null && n.Occupant.Owner != mover.Owner) continue; // ellenségen nem lehet átmenni
+                if (!throughEnemies && n.Occupant != null && n.Occupant.Owner != mover.Owner) continue; // ellenségen nem lehet átmenni
 
                 dist[n] = d + 1;
                 queue.Enqueue(n);
@@ -82,4 +82,14 @@ public class GameBoard
         }
         return result;
     }
+
+    /// <summary>A harcos zónájában lévő mezők: azok, amelyeknek van közös zónájuk a harcos mezőjével.</summary>
+    public IReadOnlyList<Space> SpacesInZoneOf(Fighter fighter) =>
+        fighter.Space == null
+            ? new List<Space>()
+            : _spaces.Where(s => s.Zones.Overlaps(fighter.Space.Zones)).ToList();
+
+    /// <summary>A megadott mezőkön álló, még nem legyőzött harcosok.</summary>
+    public IReadOnlyList<Fighter> FightersIn(IEnumerable<Space> spaces) =>
+        spaces.Select(s => s.Occupant).OfType<Fighter>().Where(f => !f.IsDefeated).ToList();
 }

@@ -47,6 +47,9 @@ public class ConsolePlayerInput : IPlayerInput
     public Task<Space?> ChooseSpaceAsync(Player player, Fighter fighter, IReadOnlyList<Space> options) =>
         Task.FromResult<Space?>(Pick($"{player.Name}: hová lép {fighter.Name}?", options, optional: true));
 
+    public Task<Space?> ChooseTargetSpaceAsync(Player player, string prompt, IReadOnlyList<Space> options, bool optional) =>
+        Task.FromResult<Space?>(Pick($"{player.Name}: {prompt}", options, optional));
+
     public Task<Card> ChooseAttackCardAsync(Player player, Fighter attacker, Fighter defender, IReadOnlyList<Card> legal) =>
         Task.FromResult(Pick($"{player.Name}: támadó lap ({attacker.Name} → {defender.Name})", legal));
 

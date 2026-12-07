@@ -26,6 +26,7 @@ public class TurnManager
     {
         Active = player;
         ActionsRemaining = ActionsPerTurn;
+        state.RecordTurnStart();
         state.Log($"--- {player.Name} köre ---");
         Changed?.Invoke();
 

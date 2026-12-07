@@ -21,6 +21,12 @@ public interface IPlayerInput
     /// <summary>null = a harcos marad a helyén.</summary>
     Task<Space?> ChooseSpaceAsync(Player player, Fighter fighter, IReadOnlyList<Space> options);
 
+    /// <summary>
+    /// Tetszőleges mező kiválasztása egy lap hatásához (pl. "válassz egy mezőt a zónában").
+    /// optional = true esetén a játékos kihagyhatja (null).
+    /// </summary>
+    Task<Space?> ChooseTargetSpaceAsync(Player player, string prompt, IReadOnlyList<Space> options, bool optional);
+
     Task<Card> ChooseAttackCardAsync(Player player, Fighter attacker, Fighter defender, IReadOnlyList<Card> legal);
 
     /// <summary>null = nincs védekezés. A támadó lapját a védő NEM kapja meg (egyszerre, titokban választanak).</summary>

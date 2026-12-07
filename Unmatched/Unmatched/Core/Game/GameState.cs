@@ -14,11 +14,29 @@ public class GameState
 
     public event Action<string>? Logged;
 
-    public GameState(GameBoard board, IEnumerable<Player> players)
+    private readonly Dictionary<Fighter, Space?> _turnStartSpaces = new();
+
+    /// <summary>A játék közös véletlenforrása (keveréshez). Ugyanabból a magból két gép ugyanazt kapja.</summary>
+    public Random Rng { get; }
+
+    public GameState(GameBoard board, IEnumerable<Player> players, Random? rng = null)
     {
         Board = board;
         Players = players.ToList();
+        Rng = rng ?? new Random();
     }
+
+    /// <summary>A kör elején hívja a TurnManager: elmenti, melyik harcos melyik mezőn állt (pl. Momentous Shift ehhez kell).</summary>
+    public void RecordTurnStart()
+    {
+        foreach (var player in Players)
+            foreach (var fighter in player.Fighters)
+                _turnStartSpaces[fighter] = fighter.Space;
+    }
+
+    /// <summary>Hol állt a harcos az aktuális kör elején (null, ha nem tudjuk).</summary>
+    public Space? TurnStartSpace(Fighter fighter) =>
+        _turnStartSpaces.TryGetValue(fighter, out var space) ? space : null;
 
     private static bool HasLost(Player p) => p.Fighters.Any(f => f.EndsGameWhenDefeated && f.IsDefeated);
 
@@ -72,14 +90,18 @@ public class GameState
         Log($"{f.Name} a(z) {target} mezőre lép.");
     }
 
-    /// <summary>Mozgás kérése (pl. effektből): a játékos választ az elérhető mezők közül, vagy marad.</summary>
-    public async Task RequestMoveAsync(Fighter f, int maxSpaces, IPlayerInput input)
+    /// <summary>
+    /// Mozgás kérése (pl. effektből): a játékos választ az elérhető mezők közül, vagy marad.
+    /// chooser: aki a célmezőt választja (alapból a harcos gazdája; ellenséges harcos mozgatásakor a lap kijátszója).
+    /// throughEnemies: ellenséges harcosokon át is lehet-e mozogni (pl. Winged Frenzy).
+    /// </summary>
+    public async Task RequestMoveAsync(Fighter f, int maxSpaces, IPlayerInput input, Player? chooser = null, bool throughEnemies = false)
     {
         if (f.IsDefeated) return;
-        var reachable = Board.ReachableSpaces(f, maxSpaces);
+        var reachable = Board.ReachableSpaces(f, maxSpaces, throughEnemies);
         if (reachable.Count == 0) return;
 
-        var chosen = await input.ChooseSpaceAsync(f.Owner, f, reachable);
+        var chosen = await input.ChooseSpaceAsync(chooser ?? f.Owner, f, reachable);   // a mezőt a mozgatást irányító játékos választja
         if (chosen == null) return;
         if (!reachable.Contains(chosen))
             throw new InvalidOperationException("Érvénytelen célmező.");

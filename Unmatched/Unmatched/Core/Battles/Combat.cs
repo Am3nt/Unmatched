@@ -27,6 +27,18 @@ public class Combat
     public int DamageDealt { get; internal set; }
     public bool Cancelled { get; set; }      // egyes effektek megszakítják a támadást
 
+    /// <summary>"Prevent all damage": a harc végén nem jár sebzés (pl. Bewilderment).</summary>
+    public bool DamagePrevented { get; set; }
+
+    /// <summary>Azok a lapok, amelyeknek a hatásait semmissé tették (pl. Feint). Ezek hatásai nem futnak le.</summary>
+    public HashSet<Card> CancelledCards { get; } = new();
+
+    /// <summary>
+    /// Megnyerte-e a harcot a harcos? A támadó, ha sebzést okozott; a védő, ha nem kapott sebzést.
+    /// A sebzés kiszámítása után (AfterCombat) értelmezett. SZABÁLY-ELLENŐRZÉS.
+    /// </summary>
+    public bool HasWon(Fighter fighter) => fighter == Attacker ? DamageDealt > 0 : DamageDealt == 0;
+
     public Combat(Fighter attacker, Fighter defender)
     {
         Attacker = attacker;

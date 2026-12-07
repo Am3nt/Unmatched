@@ -59,7 +59,7 @@ public static class GameSetup
         // Ki kezd: a seedből számolva, mindkét gépen ugyanaz.
         if ((DeckBuilder.SeedFrom(seed) & 1) == 1) players.Reverse();
 
-        return new GameSetupResult(new GameState(map.Board, players), byKey);
+        return new GameSetupResult(new GameState(map.Board, players, new Random(DeckBuilder.SeedFrom($"{seed}:game"))), byKey);
     }
 
     private static CharacterDef ToCharacterDef(HeroRecord hero, IReadOnlyList<CardDef> deck)
