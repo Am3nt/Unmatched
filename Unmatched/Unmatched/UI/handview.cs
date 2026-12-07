@@ -12,12 +12,13 @@ public class HandView : Control
 {
     private const float CardAspect = 250f / 349f;   // a kártyaképek 250 x 349 pixelesek
     private const int Pad = 8;
-    private const int Lift = 14;
+    private const int Lift = 14;                    // ennyivel emelkedik ki a kiemelt / kijelölt lap
     private const int Gap = 10;
 
     private List<Card> _cards = new();
     private Card? _selected;
     private Card? _hover;
+    private HashSet<Card>? _selectable;   // null: minden lap kattintható; egyébként csak ezek
 
     /// <summary>Bal egérgombbal kattintottak egy lapra.</summary>
     public event Action<Card>? CardClicked;
@@ -36,13 +37,27 @@ public class HandView : Control
 
     public void SetCards(IEnumerable<Card> cards)
     {
-        _cards = cards.ToList();
+        var list = cards.ToList();
+        if (list.SequenceEqual(_cards)) return;   // nem változott a kéz: nincs mit újrarajzolni
+
+        _cards = list;
         if (_selected != null && !_cards.Contains(_selected)) _selected = null;
         if (_hover != null && !_cards.Contains(_hover))
         {
             _hover = null;
             CardHovered?.Invoke(null, Rectangle.Empty);
         }
+        Invalidate();
+    }
+
+    /// <summary>
+    /// A játékmotor kérdéséhez: csak a megadott lapokra lehet kattintani, a többi elhalványul.
+    /// Null: minden lap kattintható (alapállapot).
+    /// </summary>
+    public void SetSelectable(IEnumerable<Card>? cards)
+    {
+        _selectable = cards == null ? null : new HashSet<Card>(cards);
+        _selected = null;
         Invalidate();
     }
 
@@ -131,6 +146,12 @@ public class HandView : Control
         if (image != null) g.DrawImage(image, rect);
         else DrawPlaceholder(g, card, rect);
 
+        if (_selectable != null && !_selectable.Contains(card))
+        {
+            using var dim = new SolidBrush(Color.FromArgb(150, Theme.Surface));
+            g.FillRectangle(dim, rect);
+        }
+
         if (card == _selected)
         {
             using var pen = new Pen(Theme.Accent, 4f);
@@ -207,6 +228,7 @@ public class HandView : Control
 
         var card = CardAt(e.Location);
         if (card == null) return;
+        if (_selectable != null && !_selectable.Contains(card)) return;   // ezt a lapot most nem lehet választani
 
         _selected = card == _selected ? null : card;
         Invalidate();

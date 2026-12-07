@@ -37,6 +37,8 @@ public class SchemeAction : IGameAction
         player.Hand.Remove(card);
         state.Log($"{player.Name} kijátssza: {card.Name} ({user.Name}).");
 
+
+
         foreach (var effect in card.SchemeEffects)
             await effect.ApplyAsync(state, user, input);
 
