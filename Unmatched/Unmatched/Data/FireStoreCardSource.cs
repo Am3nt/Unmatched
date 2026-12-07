@@ -127,14 +127,14 @@ public static class FirestoreCardSource
         _ => throw new InvalidOperationException($"Ismeretlen whos_card érték: {whosCard} (lap: {title}).")
     };
 
-    private static string GetString(JsonElement fields, string name)
+    internal static string GetString(JsonElement fields, string name)
     {
         if (!fields.TryGetProperty(name, out var field)) return "";
         return field.TryGetProperty("stringValue", out var s) ? s.GetString() ?? "" : "";
     }
 
     /// <summary>Egész szám: integerValue (a Firestore REST szövegként adja), doubleValue vagy számot tartalmazó szöveg.</summary>
-    private static int GetInt(JsonElement fields, string name, int fallback)
+    internal static int GetInt(JsonElement fields, string name, int fallback)
     {
         if (!fields.TryGetProperty(name, out var field)) return fallback;
 
@@ -153,5 +153,5 @@ public static class FirestoreCardSource
         return fallback;
     }
 
-    private static string Shorten(string text) => text.Length <= 300 ? text : text[..300] + "…";
+    internal static string Shorten(string text) => text.Length <= 300 ? text : text[..300] + "…";
 }
