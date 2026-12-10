@@ -1,4 +1,5 @@
-﻿using Unmatched.Data;
+using Unmatched.Data;
+using Unmatched.Input;
 using Unmatched.Room_Generator;
 
 namespace Unmatched.UI.Services;
@@ -75,6 +76,13 @@ public class RealtimeRoomService : IRoomService
         await _db.SaveUserAsync(room.Code, room.UserId,
             new UserData { Name = room.PlayerName, Hero = hero.Id, Sidekick = hero.SidekickId });
     }
+
+    public IMoveChannel CreateMoveChannel(RoomInfo room) =>
+        new RtdbMoveChannel(_db, room.Code, async () =>
+        {
+            var state = await GetRoomStateAsync(room.Code);
+            return state != null && state.Players.Count >= 2;   // az ellenfél még a szobában van
+        });
 
     public async Task LeaveRoomAsync()
     {

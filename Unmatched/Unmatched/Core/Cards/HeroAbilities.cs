@@ -1,4 +1,4 @@
-﻿using Unmatched.Core.Battles;
+using Unmatched.Core.Battles;
 using Unmatched.Core.Fighters;
 using Unmatched.Core.Game;
 

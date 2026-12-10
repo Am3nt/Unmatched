@@ -1,3 +1,5 @@
+using Unmatched.Input;
+
 namespace Unmatched.UI.Services;
 
 /// <param name="UserId">Our id inside the room (U_0001 is the host).</param>
@@ -25,6 +27,9 @@ public interface IRoomService
     Task<RoomState?> GetRoomStateAsync(string roomCode);
 
     Task SelectHeroAsync(RoomInfo room, string heroId);
+
+    /// <summary>A játékbeli döntések átvitele a két gép között (hálózati játék).</summary>
+    IMoveChannel CreateMoveChannel(RoomInfo room);
 
     /// <summary>Host: deletes the room. Guest: removes themselves from it. Does nothing if not in a room.</summary>
     Task LeaveRoomAsync();

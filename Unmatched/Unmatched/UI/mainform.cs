@@ -28,7 +28,13 @@ public class MainForm : Form
             if (e.KeyCode == Keys.F10) GoTo(BuildPractice);
         };
 
-    SetScreen(BuildTitle());
+        KeyPreview = true;
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.F10) GoTo(BuildPractice);
+        };
+
+        SetScreen(BuildTitle());
 
     }
 

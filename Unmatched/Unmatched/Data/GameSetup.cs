@@ -1,11 +1,12 @@
-﻿using Unmatched.Core.Board;
+using Unmatched.Core.Board;
+using Unmatched.Core.Cards;
 using Unmatched.Core.Fighters;
 using Unmatched.Core.Game;
 using Unmatched.Core.Players;
 
 namespace Unmatched.Data;
 
-/// <summary>Egy résztvevő: a Key az azonosítója (pl. "local", "bot"), a HeroId a hős dokumentumának azonosítója (pl. "Arthur").</summary>
+/// <summary>Egy résztvevő: a Key az azonosítója (pl. "local", "bot" vagy a felhasználó azonosítója), a HeroId a hős dokumentumának azonosítója (pl. "Arthur").</summary>
 public record PlayerSetup(string Key, string Name, string HeroId);
 
 public record GameSetupResult(GameState State, IReadOnlyDictionary<string, Player> PlayersByKey);
@@ -13,7 +14,10 @@ public record GameSetupResult(GameState State, IReadOnlyDictionary<string, Playe
 /// <summary>
 /// Összerakja a játékot: betölti a hősök és a kártyák adatait, felépíti a hősöket, sidekickeket és paklikat
 /// (CharacterFactory), kiteszi őket a pálya kezdőmezőire, és létrehozza a GameState-et.
-/// Minden véletlen (keverés, kezdőjátékos) a megadott "seed" szövegből számolódik, így két gép ugyanazt kapja.
+///
+/// Minden véletlen (keverés, kezdőjátékos, a játék közös véletlenforrása) a megadott "seed" szövegből és a résztvevők
+/// kulcsából számolódik. Hálózati játéknál mindkét gépnek UGYANAZOKKAL a résztvevőkkel, UGYANABBAN a sorrendben kell
+/// meghívnia, hogy ugyanazt a kezdőállapotot kapják.
 /// </summary>
 public static class GameSetup
 {
@@ -24,12 +28,25 @@ public static class GameSetup
     private static readonly int[] HeroMarkers = { 1, 2 };
     private static readonly int[] SidekickMarkers = { 3, 4 };
 
+    /// <summary>A hősök és a kártyák adatait a Firestore-ból tölti be, majd felépíti a játékot.</summary>
     public static async Task<GameSetupResult> CreateAsync(MapLayout map, IReadOnlyList<PlayerSetup> setups, string seed)
+    {
+        var cards = await CardCatalog.GetAsync();
+
+        var heroes = new Dictionary<string, HeroRecord>();
+        foreach (var setup in setups)
+            if (!string.IsNullOrWhiteSpace(setup.HeroId) && !heroes.ContainsKey(setup.HeroId))
+                heroes[setup.HeroId] = await FirestoreHeroSource.FetchAsync(setup.HeroId);
+
+        return Build(map, setups, seed, id => heroes[id], cards.DeckFor);
+    }
+
+    /// <summary>A játék felépítése már betöltött adatokból (ez a hálózat nélkül is tesztelhető rész).</summary>
+    public static GameSetupResult Build(MapLayout map, IReadOnlyList<PlayerSetup> setups, string seed,
+        Func<string, HeroRecord> heroOf, Func<string, IReadOnlyList<CardDef>> deckOf)
     {
         if (setups.Count != 2)
             throw new ArgumentException("Pontosan két játékos kell.", nameof(setups));
-
-        var cards = await CardCatalog.GetAsync();
 
         var players = new List<Player>();
         var byKey = new Dictionary<string, Player>();
@@ -40,15 +57,14 @@ public static class GameSetup
             if (string.IsNullOrWhiteSpace(setup.HeroId))
                 throw new InvalidOperationException($"{setup.Name} játékosnak nincs kiválasztott hőse.");
 
-            var heroData = await FirestoreHeroSource.FetchAsync(setup.HeroId);
-
-            var deck = cards.DeckFor(setup.HeroId);
+            var deck = deckOf(setup.HeroId);
             if (deck.Count == 0)
                 throw new InvalidOperationException($"A(z) {setup.HeroId} hőshöz nem található kártya.");
 
             var player = new Player(setup.Name);
             var rng = new Random(DeckBuilder.SeedFrom($"{seed}:{setup.Key}"));
-            var hero = CharacterFactory.Create(ToCharacterDef(heroData, deck), player, rng);
+            var hero = CharacterFactory.Create(ToCharacterDef(heroOf(setup.HeroId), deck), player, rng);
+            hero.Ability = HeroAbilityRegistry.For(setup.HeroId);
 
             PlaceFighters(map, hero, i);
 
@@ -59,7 +75,8 @@ public static class GameSetup
         // Ki kezd: a seedből számolva, mindkét gépen ugyanaz.
         if ((DeckBuilder.SeedFrom(seed) & 1) == 1) players.Reverse();
 
-        return new GameSetupResult(new GameState(map.Board, players, new Random(DeckBuilder.SeedFrom($"{seed}:game"))), byKey);
+        var state = new GameState(map.Board, players, new Random(DeckBuilder.SeedFrom($"{seed}:game")));
+        return new GameSetupResult(state, byKey);
     }
 
     private static CharacterDef ToCharacterDef(HeroRecord hero, IReadOnlyList<CardDef> deck)

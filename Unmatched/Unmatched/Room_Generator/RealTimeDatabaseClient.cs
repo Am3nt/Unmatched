@@ -1,5 +1,6 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
+using Unmatched.Input;
 using Unmatched.UI.Services;
 
 namespace Unmatched.Room_Generator;
@@ -53,6 +54,21 @@ public class RealtimeDatabaseClient : IDatabaseClient
     /// <summary>Egy felhasználó hozzáadása/felülírása egy szobában (csatlakozáskor).</summary>
     public async Task SaveUserAsync(string roomCode, string userId, UserData user) =>
         await PutAsync(Url($"{RoomsPath}/{roomCode}/users/{userId}"), user);
+
+    /// <summary>Egy játékbeli döntés mentése: rooms/{kód}/moves/{sorszám}.</summary>
+    public async Task SaveMoveAsync(string roomCode, int seq, MoveMessage move)
+    {
+        RequireValidCode(roomCode);
+        await PutAsync(Url($"{RoomsPath}/{roomCode}/moves/{seq}"), move);
+    }
+
+    /// <summary>A megadott sorszámú döntés, vagy null, ha még nem érkezett meg.</summary>
+    public async Task<MoveMessage?> GetMoveAsync(string roomCode, int seq)
+    {
+        RequireValidCode(roomCode);
+        var body = await GetAsync(Url($"{RoomsPath}/{roomCode}/moves/{seq}"));
+        return body == "null" ? null : JsonSerializer.Deserialize<MoveMessage>(body);
+    }
 
     /// <summary>A teljes szoba törlése (a host kilépésekor).</summary>
     public async Task DeleteRoomAsync(string roomCode)

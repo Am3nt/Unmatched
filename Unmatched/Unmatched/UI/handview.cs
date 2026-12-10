@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using Unmatched.Core.Cards;
 
 namespace Unmatched.UI.Ui;

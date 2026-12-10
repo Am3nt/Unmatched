@@ -1,20 +1,24 @@
-﻿using Unmatched.Core.Cards;
+using Unmatched.Core.Cards;
 
 namespace Unmatched.UI.Ui;
 
 /// <summary>
-/// Felugró ablak, amely kártyaképeket mutat, és egyet ki kell választani. Akkor használjuk, ha a lapok nincsenek a kézben
-/// (pl. Prophecy: a pakli felső lapjai), ezért a kézből nem lehet választani. Az ablakot nem lehet választás nélkül bezárni.
+/// Felugró ablak kártyaképekkel. Két módja van:
+///  - Pick: egyet ki kell választani (olyan lapokból, amelyek nincsenek a kézben, pl. Prophecy); az ablakot nem lehet választás nélkül bezárni.
+///  - View: csak megnézni a lapokat (pl. a dobópakli), a "Bezár" gombbal zárható.
 /// </summary>
 public class CardPickerForm : Form
 {
     private const int CardWidth = 188;     // a kártyaképek 250 x 349 pixelesek, ennek 75%-a
     private const int CardHeight = 262;
 
+    private readonly bool _viewOnly;
     private Card? _picked;
 
-    private CardPickerForm(string title, IReadOnlyList<Card> cards)
+    private CardPickerForm(string title, IReadOnlyList<Card> cards, bool viewOnly)
     {
+        _viewOnly = viewOnly;
+
         Text = "Unmatched";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ControlBox = false;
@@ -23,18 +27,20 @@ public class CardPickerForm : Form
         BackColor = Theme.Background;
 
         int width = Math.Clamp(cards.Count * (CardWidth + 16) + 40, 420, 1100);
-        ClientSize = new Size(width, CardHeight + 44 + 50);
+        int footer = viewOnly ? 56 : 0;
+        ClientSize = new Size(width, CardHeight + 44 + 50 + footer);
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = viewOnly ? 3 : 2,
             BackColor = Color.Transparent
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        if (viewOnly) root.RowStyles.Add(new RowStyle(SizeType.Absolute, footer));
 
         root.Controls.Add(new Label
         {
@@ -58,6 +64,14 @@ public class CardPickerForm : Form
             flow.Controls.Add(BuildCard(card));
         root.Controls.Add(flow, 0, 1);
 
+        if (viewOnly)
+        {
+            var close = Theme.PrimaryButton("Bezár", Close);
+            close.Size = new Size(160, 40);
+            close.Anchor = AnchorStyles.None;
+            root.Controls.Add(close, 0, 2);
+        }
+
         Controls.Add(root);
     }
 
@@ -71,21 +85,21 @@ public class CardPickerForm : Form
                 Size = new Size(CardWidth, CardHeight),
                 SizeMode = PictureBoxSizeMode.Zoom,
                 Image = image,   // közös, gyorsítótárazott kép: nem szabad felszabadítani
-                Cursor = Cursors.Hand,
+                Cursor = _viewOnly ? Cursors.Default : Cursors.Hand,
                 Margin = new Padding(8)
             };
-            picture.Click += (_, _) => Pick(card);
+            if (!_viewOnly) picture.Click += (_, _) => Choose(card);
             return picture;
         }
 
         // ha nincs kép, a lap neve a gombon
-        var button = Theme.SecondaryButton(card.Name, () => Pick(card));
+        var button = Theme.SecondaryButton(card.Name, () => { if (!_viewOnly) Choose(card); });
         button.Size = new Size(CardWidth, 60);
         button.Margin = new Padding(8);
         return button;
     }
 
-    private void Pick(Card card)
+    private void Choose(Card card)
     {
         _picked = card;
         Close();
@@ -94,8 +108,15 @@ public class CardPickerForm : Form
     /// <summary>Megmutatja a lapokat, és visszaadja a kiválasztottat.</summary>
     public static Card Pick(IWin32Window? owner, string title, IReadOnlyList<Card> cards)
     {
-        using var form = new CardPickerForm(title, cards);
+        using var form = new CardPickerForm(title, cards, viewOnly: false);
         form.ShowDialog(owner);
         return form._picked ?? cards[0];
+    }
+
+    /// <summary>Csak megmutatja a lapokat (pl. a dobópaklit).</summary>
+    public static void View(IWin32Window? owner, string title, IReadOnlyList<Card> cards)
+    {
+        using var form = new CardPickerForm(title, cards, viewOnly: true);
+        form.ShowDialog(owner);
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Unmatched.Core.Board;
 
 namespace Unmatched.Data;

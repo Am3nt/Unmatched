@@ -1,4 +1,4 @@
-﻿namespace Unmatched.UI.Ui;
+namespace Unmatched.UI.Ui;
 
 /// <summary>
 /// A pálya és a kéz között álló sáv: bal oldalon a kérdés ("Válassz akciót"), jobb oldalon a válaszgombok.

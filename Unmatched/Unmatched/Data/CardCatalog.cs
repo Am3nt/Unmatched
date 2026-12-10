@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 
 namespace Unmatched.Data;
 
@@ -55,6 +55,8 @@ public class CardCatalog
     /// <summary>A hős paklija a játékmotor leíróival (egy lap Count darabszámmal szerepel).</summary>
     public IReadOnlyList<CardDef> DeckFor(string heroId) =>
         Records.Where(r => string.Equals(r.HeroId, heroId, StringComparison.OrdinalIgnoreCase))
+               // Fix sorrend (a hálózati játékban mindkét gépen ugyanaz a pakli-sorrend kell a keverés előtt).
+               .OrderBy(r => r.Title, StringComparer.Ordinal).ThenBy(r => r.Type).ThenBy(r => r.User)
                .Select(r => r.ToCardDef())
                .ToList();
 

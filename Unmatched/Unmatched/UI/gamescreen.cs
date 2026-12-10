@@ -1,4 +1,5 @@
-﻿using System.Text;
+using System.Text;
+using Unmatched.Core.Battles;
 using Unmatched.Core.Board;
 using Unmatched.Core.Cards;
 using Unmatched.Core.Game;
@@ -10,24 +11,43 @@ using Unmatched.UI.Ui;
 
 namespace Unmatched.UI.Screens;
 
-/// <summary>Kik játszanak és milyen hősökkel. A Seed-ből számolódik minden véletlen (keverés, kezdőjátékos).</summary>
-public record GameParticipants(string LocalName, string LocalHeroId, string OpponentName, string OpponentHeroId, string Seed)
+/// <summary>
+/// Kik játszanak és milyen hősökkel. A Seed-ből számolódik minden véletlen (keverés, kezdőjátékos).
+/// Hálózati játéknál (Networked) a LocalKey / OpponentKey a két felhasználó azonosítója a szobában.
+/// </summary>
+public record GameParticipants(
+    string LocalName, string LocalHeroId, string OpponentName, string OpponentHeroId, string Seed,
+    string LocalKey = "local", string OpponentKey = "bot", bool Networked = false)
 {
-    /// <summary>A lobby végéről: a saját és az ellenfél adatai.</summary>
+    /// <summary>A lobbyból: a szobában lévő két játékos, hálózati játékra.</summary>
     public static GameParticipants From(RoomInfo room, RoomState state)
     {
         var me = state.Players.FirstOrDefault(p => p.UserId == room.UserId);
         var opponent = state.Players.FirstOrDefault(p => p.UserId != room.UserId);
-        return new GameParticipants(room.PlayerName, me?.Hero ?? "", opponent?.Name ?? "Gép", opponent?.Hero ?? "", room.Code);
+        return new GameParticipants(
+            room.PlayerName, me?.Hero ?? "", opponent?.Name ?? "Ellenfél", opponent?.Hero ?? "", room.Code,
+            LocalKey: room.UserId, OpponentKey: opponent?.UserId ?? "remote", Networked: true);
     }
 }
 
 /// <summary>
-/// A játékképernyő: egy valódi, játszható játék. A GameSetup felépíti a játékot (hősök, sidekickek, paklik, kezdőmezők),
-/// a TurnManager viszi a köröket, az ember a UiPlayerInput-on keresztül, az ellenfél a BotPlayerInput-on keresztül
-/// válaszol a motor kérdéseire.
-/// IDEIGLENES: az ellenfelet a gép vezérli, a hálózati szinkron még nincs kész. A lobbyból érkezve is ez történik
-/// (a másik gép a saját képernyőjén a saját, független játékát játssza).
+/// A játékképernyő: egy valódi, játszható játék.
+///  - A GameSetup felépíti a játékot (hősök, sidekickek, paklik, kezdőmezők).
+///  - A TurnManager viszi a köröket; az ember a UiPlayerInput-on keresztül válaszol a motor kérdéseire.
+///  - Hálózati játékban (a lobbyból) mindkét gép lefuttatja a teljes játékot, és csak a döntéseket küldik át egymásnak
+///    (NetworkInputRouter, "lockstep"). Gyakorló módban (F10) az ellenfél a gép (BotPlayerInput).
+///
+///   +-------------------------------------------------------+
+///   | Kilépés   a játék állapota (kinek a köre, akciók)     |
+///   +-----------------------------------+-------------------+
+///   |                                   | harcosok és HP    |
+///   |   BoardView (a pálya)             | napló             |
+///   +-----------------------------------+ mező adatai       |
+///   | PromptBar (kérdés + gombok)       |                   |
+///   +-----------------------------------+-------------------+
+///   | HandView (a kéz, kártyaképekkel)  | pakli, dobópakli  |
+///   +-------------------------------------------------------+
+/// A harc közben a pálya fölött a CombatOverlay mutatja a felfordított lapokat és a sebzést.
 /// </summary>
 public class GameScreen : ScreenBase
 {
@@ -43,10 +63,12 @@ public class GameScreen : ScreenBase
     private readonly IRoomService? _rooms;
     private readonly RoomInfo? _room;
     private readonly Action _onLeave;
+    private readonly CancellationTokenSource _cts = new();
 
     private readonly BoardView _board = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     private readonly HandView _hand = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     private readonly PromptBar _prompt = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+    private readonly CombatOverlay _overlay = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 300 };
 
     // nagyított kártya, amíg az egér egy lap fölött van (a képernyőn lebeg, nem része az elrendezésnek)
@@ -101,34 +123,38 @@ public class GameScreen : ScreenBase
 
     private readonly Label _counts = new()
     {
-        Dock = DockStyle.Fill,
-        Padding = new Padding(8, 8, 0, 0),
+        Location = new Point(8, 6),
+        Size = new Size(HandSidebarWidth - 16, 56),
         ForeColor = Theme.TextPrimary,
         Font = new Font("Segoe UI", 10f),
         BackColor = Color.Transparent
     };
 
     private readonly Button _leaveButton;
+    private readonly Button _myDiscardButton;
+    private readonly Button _opponentDiscardButton;
 
     private MapLayout? _map;
     private GameState? _state;
     private Player? _local;
+    private Player? _opponent;
     private TurnManager? _turns;
     private UiPlayerInput? _input;
+    private bool _waitingForOpponent;
 
-    /// <summary>A lobbyból: a szobában lévő két játékos.</summary>
+    /// <summary>A lobbyból: hálózati játék a szobában lévő két játékos között.</summary>
     public GameScreen(IRoomService rooms, RoomInfo room, RoomState state, Action onLeave, Action onRoomClosed)
-        : this(GameParticipants.From(room, state), rooms, room, onLeave, onRoomClosed)
+        : this(GameParticipants.From(room, state), rooms, room, onLeave)
     {
     }
 
-    /// <summary>Gyakorló játék a lobby nélkül (a MainForm F10 gyorsbillentyűje ezt nyitja meg).</summary>
+    /// <summary>Gyakorló játék a gép ellen, a lobby nélkül (a MainForm F10 gyorsbillentyűje ezt nyitja meg).</summary>
     public GameScreen(GameParticipants participants, Action onLeave)
-        : this(participants, null, null, onLeave, null)
+        : this(participants, null, null, onLeave)
     {
     }
 
-    private GameScreen(GameParticipants participants, IRoomService? rooms, RoomInfo? room, Action onLeave, Action? onRoomClosed)
+    private GameScreen(GameParticipants participants, IRoomService? rooms, RoomInfo? room, Action onLeave)
     {
         _participants = participants;
         _rooms = rooms;
@@ -141,6 +167,9 @@ public class GameScreen : ScreenBase
         _leaveButton.Size = new Size(160, 40);
         _leaveButton.Location = new Point(8, 8);
         _leaveButton.Margin = Padding.Empty;
+
+        _myDiscardButton = MakeHandButton("Saját dobópakli", new Point(8, 66), () => ShowDiscard(_local, "Saját dobópakli"));
+        _opponentDiscardButton = MakeHandButton("Ellenfél dobópaklija", new Point(8, 106), () => ShowDiscard(_opponent, "Az ellenfél dobópaklija"));
 
         // elrendezés: felső sáv / pálya + oldalpanel / kérdés-sáv / kéz
         var root = new TableLayoutPanel
@@ -173,7 +202,8 @@ public class GameScreen : ScreenBase
         root.SetColumnSpan(handBar, 2);
 
         Controls.Add(root);
-        Controls.Add(_preview);   // az elrendezés fölött lebeg
+        Controls.Add(_overlay);   // az elrendezés fölött lebeg (harc)
+        Controls.Add(_preview);   // az elrendezés fölött lebeg (nagyított kártya)
 
         _board.SpaceHovered += space => _spaceInfo.Text = space != null ? Describe(space) : SpaceHint;
         _hand.CardHovered += OnCardHovered;
@@ -190,6 +220,7 @@ public class GameScreen : ScreenBase
     {
         if (disposing)
         {
+            _cts.Cancel();           // megszakítja az ellenfél döntésére várást
             _timer.Stop();
             _timer.Dispose();
             _input?.Cancel();        // a függő kérdés megszakad, a motor leáll
@@ -226,7 +257,7 @@ public class GameScreen : ScreenBase
             BackColor = Color.Transparent
         };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 170));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 200));
         table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         table.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
 
@@ -252,9 +283,24 @@ public class GameScreen : ScreenBase
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, HandSidebarWidth));
         bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
+        var side = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Margin = Padding.Empty };
+        side.Controls.Add(_counts);
+        side.Controls.Add(_myDiscardButton);
+        side.Controls.Add(_opponentDiscardButton);
+
         bar.Controls.Add(_hand, 0, 0);
-        bar.Controls.Add(_counts, 1, 0);
+        bar.Controls.Add(side, 1, 0);
         return bar;
+    }
+
+    private static Button MakeHandButton(string text, Point location, Action onClick)
+    {
+        var button = Theme.SecondaryButton(text, onClick);
+        button.Size = new Size(HandSidebarWidth - 16, 34);
+        button.Location = location;
+        button.Margin = Padding.Empty;
+        button.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+        return button;
     }
 
     // ---------- a játék ----------
@@ -266,22 +312,39 @@ public class GameScreen : ScreenBase
             _prompt.Idle("Játék előkészítése…");
             if (_map == null) throw new InvalidOperationException("A pálya nem töltődött be.");
 
-            var setups = new[]
-            {
-                new PlayerSetup("local", _participants.LocalName, _participants.LocalHeroId),
-                new PlayerSetup("bot", _participants.OpponentName, _participants.OpponentHeroId)
-            };
+            var local = new PlayerSetup(_participants.LocalKey, _participants.LocalName, _participants.LocalHeroId);
+            var opponent = new PlayerSetup(_participants.OpponentKey, _participants.OpponentName, _participants.OpponentHeroId);
+
+            // Hálózati játéknál mindkét gépnek ugyanabban a sorrendben kell megadnia a játékosokat (azonosító szerint).
+            var setups = new[] { local, opponent };
+            if (_participants.Networked) setups = setups.OrderBy(s => s.Key, StringComparer.Ordinal).ToArray();
+
             var setup = await GameSetup.CreateAsync(_map, setups, _participants.Seed);
             if (IsDisposed) return;
 
             _state = setup.State;
-            _local = setup.PlayersByKey["local"];
-            var opponent = setup.PlayersByKey["bot"];
-
-            var router = new PlayerInputRouter();
+            _local = setup.PlayersByKey[_participants.LocalKey];
+            _opponent = setup.PlayersByKey[_participants.OpponentKey];
             _input = new UiPlayerInput(_board, _hand, _prompt, RefreshAll);
-            router.Assign(_local, _input);
-            router.Assign(opponent, new BotPlayerInput());
+            _state.CombatPresenter = new OverlayPresenter(this);
+
+            IPlayerInput router;
+            if (_participants.Networked)
+            {
+                if (_rooms == null || _room == null)
+                    throw new InvalidOperationException("A hálózati játékhoz szoba kell.");
+
+                var network = new NetworkInputRouter(_local, _input, _opponent, _rooms.CreateMoveChannel(_room), _cts.Token);
+                network.WaitingForOpponent += waiting => _waitingForOpponent = waiting;
+                router = network;
+            }
+            else
+            {
+                var bots = new PlayerInputRouter();
+                bots.Assign(_local, _input);
+                bots.Assign(_opponent, new BotPlayerInput());
+                router = bots;
+            }
 
             _state.Logged += AppendLog;
             _turns = new TurnManager();
@@ -305,11 +368,17 @@ public class GameScreen : ScreenBase
         {
             // kilépés közben megszakadt a játék
         }
+        catch (OpponentLeftException)
+        {
+            if (IsDisposed) return;
+            AppendLog("Az ellenfél kilépett a játékból.");
+            _prompt.Show("Az ellenfél kilépett. Győztél!", ("Vissza", () => _ = LeaveAsync()));
+        }
         catch (Exception ex)
         {
             if (IsDisposed) return;
             AppendLog($"HIBA: {ex.Message}");
-            _prompt.Idle("A játék nem indítható, a részletek a naplóban.");
+            _prompt.Show("Hiba történt, a részletek a naplóban.", ("Vissza", () => _ = LeaveAsync()));
         }
     }
 
@@ -338,9 +407,10 @@ public class GameScreen : ScreenBase
         var sb = new StringBuilder();
         foreach (var player in _state.Players)
         {
-            string who = player == _local ? "Te" : "Gép";
+            string who = player == _local ? "Te" : _participants.Networked ? "Ellenfél" : "Gép";
             string turn = _turns?.Active == player ? "   ◀ köre" : "";
             sb.AppendLine($"{who}: {player.Name}{turn}");
+            sb.AppendLine($"   pakli {player.DrawPile.Count} · kéz {player.Hand.Count} · dobó {player.DiscardPile.Count}");
             foreach (var fighter in player.Fighters)
                 sb.AppendLine($"   {fighter.Name}: {(fighter.IsDefeated ? "elesett" : $"{fighter.CurrentHealth}/{fighter.MaxHealth}")}");
         }
@@ -353,7 +423,7 @@ public class GameScreen : ScreenBase
         if (_room != null) text = $"Szoba {_room.Code} · {text}";
         if (_turns?.Active is { } active)
             text += $" · {active.Name} köre, hátralévő akciók: {_turns.ActionsRemaining}";
-        if (_room != null) text += " · (ideiglenes: az ellenfelet a gép vezérli)";
+        if (_waitingForOpponent) text += " · az ellenfél gondolkodik…";
         return text;
     }
 
@@ -371,6 +441,20 @@ public class GameScreen : ScreenBase
             .Select(z => _map.ZoneNames.TryGetValue(z, out var name) ? name.Replace('_', ' ') : z.ToString()));
         var who = space.Occupant != null ? $"\n{space.Occupant}" : "";
         return $"Mező {layout.Row},{layout.Col}\nZónák: {zones}\nSzomszédok: {space.Adjacent.Count}{who}";
+    }
+
+    /// <summary>A dobópakli megtekintése (nyilvános információ).</summary>
+    private void ShowDiscard(Player? player, string title)
+    {
+        if (player == null) return;
+
+        var cards = player.DiscardPile.ToList();
+        if (cards.Count == 0)
+        {
+            AppendLog($"{title}: üres.");
+            return;
+        }
+        CardPickerForm.View(FindForm(), $"{title} ({cards.Count} lap)", cards);
     }
 
     /// <summary>A kéz fölé vitt kártya nagyított képe a kéz fölött.</summary>
@@ -408,6 +492,32 @@ public class GameScreen : ScreenBase
         _preview.BringToFront();
     }
 
+    // ---------- harc megjelenítése ----------
+
+    /// <summary>A játékmotor harc-eseményeit a CombatOverlay-en mutatja meg (a játék állapotát nem változtatja).</summary>
+    private sealed class OverlayPresenter : ICombatPresenter
+    {
+        private const int RevealMs = 3500;
+        private const int DamageMs = 3000;
+        private readonly GameScreen _screen;
+
+        public OverlayPresenter(GameScreen screen) { _screen = screen; }
+
+        public async Task RevealAsync(Combat combat)
+        {
+            if (_screen.IsDisposed) return;
+            _screen._overlay.CenterIn(_screen);
+            await _screen._overlay.ShowRevealAsync(combat, RevealMs);
+        }
+
+        public async Task DamageAsync(Combat combat)
+        {
+            if (_screen.IsDisposed) return;
+            _screen._overlay.CenterIn(_screen);
+            await _screen._overlay.ShowDamageAsync(combat, DamageMs);
+        }
+    }
+
     // ---------- pálya ----------
 
     private void LoadBoard()
@@ -439,6 +549,7 @@ public class GameScreen : ScreenBase
     private async Task LeaveAsync()
     {
         _leaveButton.Enabled = false;
+        _cts.Cancel();
         _input?.Cancel();
 
         if (_rooms != null)

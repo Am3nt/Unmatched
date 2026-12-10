@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using Unmatched.Core.Board;
 using Unmatched.Core.Fighters;
 using Unmatched.Core.Players;

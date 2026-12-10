@@ -1,4 +1,4 @@
-﻿using Unmatched.Core.Cards;
+using Unmatched.Core.Cards;
 
 namespace Unmatched.Data;
 

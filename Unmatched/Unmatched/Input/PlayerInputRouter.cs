@@ -1,4 +1,4 @@
-﻿using Unmatched.Core.Actions;
+using Unmatched.Core.Actions;
 using Unmatched.Core.Board;
 using Unmatched.Core.Cards;
 using Unmatched.Core.Fighters;

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Unmatched.Core.Cards;
 using Unmatched.Data;
 
