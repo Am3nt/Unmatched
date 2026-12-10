@@ -1,3 +1,4 @@
+using Unmatched.Core.Cards;
 using Unmatched.Core.Players;
 
 namespace Unmatched.Core.Fighters;
@@ -6,6 +7,9 @@ namespace Unmatched.Core.Fighters;
 public class Hero : Fighter
 {
     public int MaxHandSize { get; }
+
+    /// <summary>A hős különleges képessége (lehet nincs). A GameSetup állítja be.</summary>
+    public IHeroAbility? Ability { get; set; }
 
     //VÁLTOZÁS: több sidekick is lehet (pl. egy sidekick-csoport több figurával)
     private readonly List<Sidekick> _sidekicks = new();

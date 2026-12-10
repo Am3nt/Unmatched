@@ -19,6 +19,9 @@ public class GameState
     /// <summary>A játék közös véletlenforrása (keveréshez). Ugyanabból a magból két gép ugyanazt kapja.</summary>
     public Random Rng { get; }
 
+    /// <summary>A felület ezen keresztül mutatja a harcot (a lapok felfordítását és a sebzést). Lehet null.</summary>
+    public ICombatPresenter? CombatPresenter { get; set; }
+
     public GameState(GameBoard board, IEnumerable<Player> players, Random? rng = null)
     {
         Board = board;

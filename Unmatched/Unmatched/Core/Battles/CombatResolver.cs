@@ -53,6 +53,8 @@ public class CombatResolver
             ? $"{c.Defender.Name} véd: {defenseCard.Name} ({defenseCard.Value})."
             : $"{c.Defender.Name} nem véd.");
 
+        if (state.CombatPresenter != null) await state.CombatPresenter.RevealAsync(c);
+
         // 4) Effektek és sebzés
         c.Phase = CombatPhase.Immediately;
         await RunEffectsAsync(c, state, input, EffectTiming.Immediately);
@@ -64,6 +66,7 @@ public class CombatResolver
         c.Phase = CombatPhase.Damage;
         c.DamageDealt = c.DamagePrevented ? 0 : Math.Max(0, c.AttackValue - c.DefenseValue);
         state.DealDamage(c.Defender, c.DamageDealt);
+        if (state.CombatPresenter != null) await state.CombatPresenter.DamageAsync(c);
 
         // SZABÁLY-ELLENŐRZÉS: az After Combat effektek feltételei (pl. elesett tulajdonos)
         c.Phase = CombatPhase.AfterCombat;
@@ -74,10 +77,23 @@ public class CombatResolver
 
     private async Task RunEffectsAsync(Combat c, GameState state, IPlayerInput input, EffectTiming timing)
     {
+        // A hősök különleges képességei a "DURING COMBAT" lépésben a lapok hatásai előtt futnak.
+        if (timing == EffectTiming.DuringCombat)
+        {
+            await RunHeroAbilityAsync(c.Attacker, c, state, input);
+            await RunHeroAbilityAsync(c.Defender, c, state, input);
+        }
+
         // Először a támadó effektjei, utána a védőé (szélsőséges esetek: szabálykönyv/FAQ).
         await RunCardEffectsAsync(c.AttackCard, c.Attacker, c, state, input, timing);
         if (c.Cancelled && timing == EffectTiming.Immediately) return;
         await RunCardEffectsAsync(c.DefenseCard, c.Defender, c, state, input, timing);
+    }
+
+    private static async Task RunHeroAbilityAsync(Fighter fighter, Combat c, GameState state, IPlayerInput input)
+    {
+        if (fighter is Hero { Ability: { } ability } && !fighter.IsDefeated)
+            await ability.DuringCombatAsync(c, state, fighter, input);
     }
 
     private static async Task RunCardEffectsAsync(Card? card, Fighter owner, Combat c,

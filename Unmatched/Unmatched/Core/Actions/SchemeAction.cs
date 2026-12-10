@@ -1,47 +1,43 @@
-using Unmatched.Core.Cards;
+using Unmatched.Core.Battles;
 using Unmatched.Core.Fighters;
 using Unmatched.Core.Game;
 using Unmatched.Core.Players;
 
 namespace Unmatched.Core.Actions;
 
-public class SchemeAction : IGameAction
+public class AttackAction : IGameAction
 {
-    public ActionType Type => ActionType.Scheme;
-    public string Name => "Séma";
+    private readonly CombatResolver _resolver;
+
+    public AttackAction(CombatResolver? resolver = null) { _resolver = resolver ?? new CombatResolver(); }
+
+    public ActionType Type => ActionType.Attack;
+    public string Name => "Támadás";
     public override string ToString() => Name;
 
-    private static List<Card> SchemeCards(Player p) => p.Hand.Where(c => c.Type == CardType.Scheme).ToList();
+    private IEnumerable<Fighter> PossibleAttackers(GameState state, Player player) =>
+        player.AliveFighters.Where(f => state.Board.TargetsFor(f).Count > 0 && _resolver.LegalAttackCards(f).Count > 0);
 
-    /// <summary>Csak azok a sémák játszhatók ki, amelyeket valamelyik élő harcos (hős vagy sidekick) kijátszhat.</summary>
-    private static List<Card> PlayableSchemes(Player p) =>
-        SchemeCards(p).Where(c => p.AliveFighters.Any(f => c.CanBePlayedBy(f))).ToList();
-
-    public bool CanExecute(GameState state, Player player) => PlayableSchemes(player).Count > 0;
+    public bool CanExecute(GameState state, Player player) => PossibleAttackers(state, player).Any();
 
     public async Task ExecuteAsync(GameState state, Player player, IPlayerInput input)
     {
-        var options = PlayableSchemes(player);
-        if (options.Count == 0) throw new InvalidOperationException("Nincs kijátszható séma lapod.");
+        var attackers = PossibleAttackers(state, player).ToList();
+        if (attackers.Count == 0)
+            throw new InvalidOperationException("A támadás most nem hajtható végre.");
 
-        var card = await input.ChooseCardAsync(player, options, "Melyik sémát játszod ki?");
-        if (!options.Contains(card)) throw new InvalidOperationException("Érvénytelen séma lap.");
+        var attacker = attackers.Count == 1
+            ? attackers[0]
+            : await input.ChooseFighterAsync(player, attackers, "Melyik harcosoddal támadsz?");
+        if (!attackers.Contains(attacker)) throw new InvalidOperationException("Érvénytelen támadó.");
 
-        // A séma "tulajdonosa" az a harcos, aki kijátssza: Merlin lapját Merlin, Arthurét Arthur, az "ANY" lapot bármelyik.
-        var users = player.AliveFighters.Where(f => card.CanBePlayedBy(f)).ToList();
-        var user = users.Count == 1
-            ? users[0]
-            : await input.ChooseFighterAsync(player, users, "Melyik harcos játssza ki a sémát?");
-        if (!users.Contains(user)) throw new InvalidOperationException("Érvénytelen harcos.");
+        var targets = state.Board.TargetsFor(attacker);
+        var target = targets.Count == 1
+            ? targets[0]
+            : await input.ChooseTargetAsync(player, attacker, targets);
+        if (!targets.Contains(target)) throw new InvalidOperationException("Érvénytelen célpont.");
 
-        player.Hand.Remove(card);
-        state.Log($"{player.Name} kijátssza: {card.Name} ({user.Name}).");
-
-
-
-        foreach (var effect in card.SchemeEffects)
-            await effect.ApplyAsync(state, user, input);
-
-        player.DiscardPile.Add(card);
+        var combat = new Combat(attacker, target);
+        await _resolver.ResolveAsync(combat, state, input);
     }
 }
