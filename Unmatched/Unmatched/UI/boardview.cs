@@ -32,6 +32,7 @@ public class BoardView : Control
     private Space? _hover;
     private readonly Dictionary<Space, HighlightKind> _highlights = new();
     private readonly Dictionary<Player, Color> _ownerColors = new();
+    private readonly Dictionary<string, Bitmap?> _tokenImages = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Bal egérgombbal kattintottak egy választható mezőre.</summary>
     public event Action<Space>? SpaceClicked;
@@ -128,6 +129,43 @@ public class BoardView : Control
         return null;
     }
 
+    // ---------- token portré cache ----------
+
+    private Bitmap? GetTokenImage(Fighter fighter)
+    {
+        if (_tokenImages.TryGetValue(fighter.Name, out var cached))
+            return cached;
+
+        using var loaded = HeroImages.LoadForFighter(fighter);
+        var prepared = loaded != null ? PrepareTokenBitmap(loaded) : null;
+        _tokenImages[fighter.Name] = prepared;
+        return prepared;
+    }
+
+    /// <summary>
+    /// Négyzetre vágja (álló képnél kissé felfelé igazítva, hogy az arc benne maradjon)
+    /// és legfeljebb 256×256-ra méretezi a portrét, hogy az újrarajzolás gyors maradjon.
+    /// </summary>
+    private static Bitmap PrepareTokenBitmap(Bitmap source)
+    {
+        int side = Math.Min(source.Width, source.Height);
+        int srcX = (source.Width - side) / 2;
+        int srcY = source.Height > source.Width ? (source.Height - side) / 4 : 0;
+        int targetSize = Math.Min(side, 256);
+
+        var result = new Bitmap(targetSize, targetSize);
+        using var g = Graphics.FromImage(result);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.DrawImage(
+            source,
+            new Rectangle(0, 0, targetSize, targetSize),
+            new Rectangle(srcX, srcY, side, side),
+            GraphicsUnit.Pixel);
+        return result;
+    }
+
     // ---------- rajzolás ----------
 
     protected override void OnPaint(PaintEventArgs e)
@@ -181,25 +219,55 @@ public class BoardView : Control
 
     private void DrawToken(Graphics g, Fighter fighter, PointF center, float cellRadius)
     {
-        float radius = cellRadius * 0.62f;
+        float radius = cellRadius * 0.68f;
         var rect = new RectangleF(center.X - radius, center.Y - radius, radius * 2, radius * 2);
         var color = OwnerColor(fighter.Owner);
+        var portrait = GetTokenImage(fighter);
 
-        using (var fill = new SolidBrush(color)) g.FillEllipse(fill, rect);
-        // a hős vastagabb szegélyt kap, hogy megkülönböztethető legyen a sidekicktől
-        float border = Math.Max(2f, cellRadius * (fighter is Hero ? 0.10f : 0.05f));
-        using (var pen = new Pen(Color.White, border)) g.DrawEllipse(pen, rect);
+        // Háttérkitöltés a játékos színével (átlátszó PNG-k mögött is szépen látszik)
+        using (var fill = new SolidBrush(color))
+            g.FillEllipse(fill, rect);
 
-        string letter = fighter.Name.Length > 0 ? fighter.Name[..1].ToUpperInvariant() : "?";
-        var textColor = Luma(color) > 140 ? Color.Black : Color.White;
-        using (var font = new Font("Segoe UI", Math.Max(8f, radius * 0.95f), FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var brush = new SolidBrush(textColor))
-        using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            g.DrawString(letter, font, brush, rect, format);
+        if (portrait != null)
+        {
+            var state = g.Save();
+            using (var clipPath = new GraphicsPath())
+            {
+                clipPath.AddEllipse(rect);
+                g.SetClip(clipPath, CombineMode.Intersect);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(portrait, rect);
+            }
+            g.Restore(state);
+
+            // Keret: a játékos színe, a hősnek vastagabb gyűrű + vékony fehér kontúr
+            float border = Math.Max(2.5f, cellRadius * (fighter is Hero ? 0.11f : 0.065f));
+            if (fighter is Hero)
+            {
+                using var haloPen = new Pen(Color.White, border + Math.Max(2f, cellRadius * 0.04f));
+                g.DrawEllipse(haloPen, rect);
+            }
+            using (var ownerPen = new Pen(color, border))
+                g.DrawEllipse(ownerPen, rect);
+        }
+        else
+        {
+            // Tartalék: színes kör + kezdőbetű, ha nincs meg a portré
+            float border = Math.Max(2f, cellRadius * (fighter is Hero ? 0.10f : 0.05f));
+            using (var pen = new Pen(Color.White, border))
+                g.DrawEllipse(pen, rect);
+
+            string letter = fighter.Name.Length > 0 ? fighter.Name[..1].ToUpperInvariant() : "?";
+            var textColor = Luma(color) > 140 ? Color.Black : Color.White;
+            using (var font = new Font("Segoe UI", Math.Max(8f, radius * 0.95f), FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var brush = new SolidBrush(textColor))
+            using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                g.DrawString(letter, font, brush, rect, format);
+        }
 
         // életerő-buborék a token jobb alsó sarkában
-        float hp = radius * 0.46f;
-        var hpRect = new RectangleF(center.X + radius * 0.55f - hp, center.Y + radius * 0.55f - hp, hp * 2, hp * 2);
+        float hp = radius * 0.44f;
+        var hpRect = new RectangleF(center.X + radius * 0.58f - hp, center.Y + radius * 0.58f - hp, hp * 2, hp * 2);
         using (var hpFill = new SolidBrush(Color.FromArgb(20, 20, 26))) g.FillEllipse(hpFill, hpRect);
         using (var hpPen = new Pen(Color.White, Math.Max(1.5f, cellRadius * 0.03f))) g.DrawEllipse(hpPen, hpRect);
         using (var hpFont = new Font("Segoe UI", Math.Max(7f, hp * 1.05f), FontStyle.Bold, GraphicsUnit.Pixel))
@@ -269,6 +337,9 @@ public class BoardView : Control
         {
             _image?.Dispose();
             _scaled?.Dispose();
+            foreach (var bmp in _tokenImages.Values)
+                bmp?.Dispose();
+            _tokenImages.Clear();
         }
         base.Dispose(disposing);
     }
